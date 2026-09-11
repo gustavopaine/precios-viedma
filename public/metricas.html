@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Métricas — Precios Viedma</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <h1>📈 Métricas de uso</h1>
+    <p>Uso anónimo y agregado (sin trackear personas) - Fase 16 del ROADMAP.</p>
+  </header>
+
+  <main class="canasta-main">
+    <section class="canasta-tabla-section">
+      <h2>Eventos por día</h2>
+      <div class="tabla-scroll">
+        <table id="tabla-dias" class="tabla-canasta">
+          <thead><tr><th>Fecha</th><th>Búsquedas</th><th>Changuito</th><th>Vistas de canasta</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p id="sin-datos-dias" class="vacio" hidden>Todavía no hay eventos registrados.</p>
+    </section>
+
+    <section class="canasta-tabla-section">
+      <h2>Términos más buscados</h2>
+      <div class="tabla-scroll">
+        <table id="tabla-terminos" class="tabla-canasta">
+          <thead><tr><th>Término</th><th>Veces</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p id="sin-datos-terminos" class="vacio" hidden>Todavía no hay búsquedas registradas.</p>
+    </section>
+  </main>
+
+  <script src="metricas-page.js"></script>
+</body>
+</html>
