@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Índice de precios de Viedma — Canasta básica</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <h1>📊 Índice de precios de Viedma</h1>
+    <p>Evolución del costo de una canasta básica de 10 productos en los supermercados de Viedma.</p>
+    <p id="fuente" class="estado"></p>
+  </header>
+
+  <main class="canasta-main">
+    <section class="canasta-productos">
+      <h2>Productos de la canasta</h2>
+      <ul id="lista-canasta" class="lista-canasta"></ul>
+    </section>
+
+    <section class="canasta-tabla-section">
+      <h2>Costo total por cadena y fecha</h2>
+      <div class="tabla-scroll">
+        <table id="tabla-canasta" class="tabla-canasta">
+          <thead><tr><th>Fecha</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p id="sin-datos" class="vacio" hidden>Todavía no hay suficiente histórico para mostrar una evolución.</p>
+    </section>
+
+    <p class="canasta-nota">
+      Cobertura parcial: no todas las cadenas reportan a SEPA los mismos productos exactos, así que
+      algunos totales cubren menos de 10/10 productos ese día (se indica entre paréntesis).
+      <a href="/">← Volver al comparador</a>
+    </p>
+  </main>
+
+  <script src="canasta-page.js"></script>
+</body>
+</html>
