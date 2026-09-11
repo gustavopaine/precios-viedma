@@ -15,9 +15,9 @@ const path = require('path');
 const db = require('./db');
 
 const HORA_UTC_OBJETIVO = 11; // ~08:00 Viedma (UTC-3), igual que el cron viejo de Actions
+const HORA_UTC_ALERTA_ATRASO = 15; // 4hs de margen antes de avisar que el sync no corrió (Fase 16)
 const CHEQUEO_CADA_MS = 60 * 60 * 1000;
-
-db.exec('CREATE TABLE IF NOT EXISTS sync_runs (fecha TEXT PRIMARY KEY, corrido_en TEXT NOT NULL)');
+// sync_runs ya se crea en db.js (también la usa Fase 16 para detectar atrasos)
 
 function hoyUTC() {
   return new Date().toISOString().slice(0, 10);
@@ -31,25 +31,63 @@ function marcarCorridoHoy() {
   db.prepare('INSERT OR IGNORE INTO sync_runs (fecha, corrido_en) VALUES (?, ?)').run(hoyUTC(), new Date().toISOString());
 }
 
+// Devuelve si el script terminó OK (exit code 0) - importante para no
+// marcar el día como "ya corrido" si sync.js en realidad falló (si no, el
+// scheduler nunca reintentaría en la próxima hora, y avisarSiAtrasado()
+// tampoco se dispararía nunca porque yaCorrioHoy() diría que sí corrió).
 function correrScript(script) {
   return new Promise((resolve) => {
     execFile('node', [path.join(__dirname, script)], { cwd: path.join(__dirname, '..') }, (err, stdout, stderr) => {
       if (stdout) console.log(stdout.trim());
       if (stderr) console.error(stderr.trim());
       if (err) console.error(`[scheduler] ${script} terminó con error:`, err.message);
-      resolve();
+      resolve(!err);
     });
   });
 }
 
+// Fase 16: si pasaron varias horas de margen desde la hora objetivo y el
+// sync de hoy TODAVÍA no corrió (osea, viene fallando en cada reintento
+// horario), avisa por el mismo webhook que ya usa sync.js - así no hace
+// falta revisar logs de Fly.io a mano para notar que algo está roto. Solo
+// detecta "el proceso está vivo pero el sync no cierra nunca" - si el
+// proceso entero se cae, nada de este código corre para avisar de eso
+// (haría falta un monitor externo, fuera del alcance de esta fase).
+async function avisarSiAtrasado() {
+  const webhookUrl = process.env.SYNC_WEBHOOK_URL;
+  if (!webhookUrl) return;
+  if (new Date().getUTCHours() < HORA_UTC_ALERTA_ATRASO || yaCorrioHoy()) return;
+  if (db.prepare('SELECT 1 FROM alertas_infra_enviadas WHERE fecha = ?').get(hoyUTC())) return;
+
+  try {
+    await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: `⚠️ **Precios Viedma**: el sync de hoy (${hoyUTC()}) todavía no corrió pasadas las ${HORA_UTC_ALERTA_ATRASO}:00 UTC - revisar el server desplegado.` }),
+    });
+    db.prepare('INSERT OR IGNORE INTO alertas_infra_enviadas (fecha, enviado_en) VALUES (?, ?)').run(hoyUTC(), new Date().toISOString());
+  } catch (err) {
+    console.error('[scheduler] No pude mandar el aviso de atraso:', err.message);
+  }
+}
+
 async function chequearYCorrer() {
-  if (new Date().getUTCHours() < HORA_UTC_OBJETIVO || yaCorrioHoy()) return;
+  if (yaCorrioHoy()) return;
+  if (new Date().getUTCHours() < HORA_UTC_OBJETIVO) {
+    await avisarSiAtrasado(); // no-op salvo que ya sea tarde (avisarSiAtrasado chequea su propia hora)
+    return;
+  }
 
   console.log('[scheduler] Corriendo sync diario...');
-  await correrScript('sync.js');
-  await correrScript('check-alertas.js');
-  marcarCorridoHoy();
-  console.log('[scheduler] Sync diario terminado.');
+  const syncOk = await correrScript('sync.js');
+  await correrScript('check-alertas.js'); // corre igual aunque el sync haya fallado - puede haber datos de días anteriores para chequear
+  if (syncOk) {
+    marcarCorridoHoy();
+    console.log('[scheduler] Sync diario terminado.');
+  } else {
+    console.error('[scheduler] El sync falló - se reintenta en la próxima hora en vez de marcar el día como corrido.');
+    await avisarSiAtrasado();
+  }
 }
 
 function iniciar() {

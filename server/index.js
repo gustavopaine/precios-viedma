@@ -3,6 +3,8 @@ const path = require('path');
 const db = require('./db');
 const { calcularChanguito } = require('./changuito');
 const { CANASTA, calcularCostoCanasta } = require('./canasta');
+const { enviarMensajeTelegram } = require('./telegram');
+const { registrarEvento, resumenMetricas } = require('./metricas');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -14,6 +16,7 @@ app.use(express.json());
 app.get('/api/buscar', (req, res) => {
   const q = (req.query.q || '').trim();
   if (q.length < 2) return res.json([]);
+  registrarEvento(db, 'busqueda', q.toLowerCase());
 
   const rows = db
     .prepare(
@@ -152,6 +155,7 @@ app.get('/api/historico', (req, res) => {
 app.post('/api/changuito', (req, res) => {
   const ids = Array.isArray(req.body.producto_ids) ? [...new Set(req.body.producto_ids.filter(Boolean))] : [];
   if (!ids.length) return res.status(400).json({ error: 'Falta producto_ids (array no vacío) en el body' });
+  registrarEvento(db, 'changuito');
 
   const placeholders = ids.map(() => '?').join(',');
   const rows = db
@@ -165,30 +169,110 @@ app.post('/api/changuito', (req, res) => {
   res.json(calcularChanguito(rows, ids));
 });
 
-// GET /api/seguidos -> productos que el usuario quiere que le avisen si bajan.
+// Fase 13: cada visitante es un "dispositivo" anónimo (token generado en
+// el navegador, ver public/dispositivo.js) - todos los endpoints de
+// seguidos necesitan saber de cuál para no mezclar lo que sigue cada uno.
+function tokenDispositivo(req) {
+  return (req.get('X-Dispositivo-Token') || req.query.token || '').trim();
+}
+
+// GET /api/seguidos -> productos que ESTE dispositivo quiere que le avisen si bajan.
 app.get('/api/seguidos', (req, res) => {
-  const rows = db.prepare('SELECT producto_id, producto_nombre FROM seguidos ORDER BY agregado_en DESC').all();
+  const token = tokenDispositivo(req);
+  if (!token) return res.status(400).json({ error: 'Falta el header X-Dispositivo-Token' });
+
+  const rows = db
+    .prepare('SELECT producto_id, producto_nombre FROM seguidos WHERE dispositivo_token = ? ORDER BY agregado_en DESC')
+    .all(token);
   res.json(rows);
 });
 
 // POST /api/seguidos {producto_id, producto_nombre}
 app.post('/api/seguidos', (req, res) => {
+  const token = tokenDispositivo(req);
+  if (!token) return res.status(400).json({ error: 'Falta el header X-Dispositivo-Token' });
   const { producto_id, producto_nombre } = req.body || {};
   if (!producto_id || !producto_nombre) return res.status(400).json({ error: 'Falta producto_id o producto_nombre' });
 
   db.prepare(
-    `INSERT INTO seguidos (producto_id, producto_nombre, agregado_en)
-     VALUES (?, ?, ?)
-     ON CONFLICT(producto_id) DO NOTHING`
-  ).run(producto_id, producto_nombre, new Date().toISOString());
+    `INSERT INTO seguidos (producto_id, dispositivo_token, producto_nombre, agregado_en)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(producto_id, dispositivo_token) DO NOTHING`
+  ).run(producto_id, token, producto_nombre, new Date().toISOString());
 
   res.status(201).json({ ok: true });
 });
 
 // DELETE /api/seguidos/:id
 app.delete('/api/seguidos/:id', (req, res) => {
-  db.prepare('DELETE FROM seguidos WHERE producto_id = ?').run(req.params.id);
+  const token = tokenDispositivo(req);
+  if (!token) return res.status(400).json({ error: 'Falta el header X-Dispositivo-Token' });
+
+  db.prepare('DELETE FROM seguidos WHERE producto_id = ? AND dispositivo_token = ?').run(req.params.id, token);
   res.json({ ok: true });
+});
+
+// GET /api/dispositivo -> el mail registrado para este dispositivo (o null
+// si todavía no cargó ninguno - seguir productos funciona igual, solo no
+// llegan alertas hasta que registre un mail).
+app.get('/api/dispositivo', (req, res) => {
+  const token = tokenDispositivo(req);
+  if (!token) return res.status(400).json({ error: 'Falta el header X-Dispositivo-Token' });
+
+  const row = db.prepare('SELECT email, telegram_chat_id FROM dispositivos WHERE token = ?').get(token);
+  res.json({ email: row ? row.email : null, telegramVinculado: !!row?.telegram_chat_id });
+});
+
+// POST /api/dispositivo {email} -> registra/actualiza el mail de este
+// dispositivo para las alertas de precio (Fase 10 + 13). email vacío
+// también es válido (el usuario puede querer sacarse el mail).
+app.post('/api/dispositivo', (req, res) => {
+  const token = tokenDispositivo(req);
+  if (!token) return res.status(400).json({ error: 'Falta el header X-Dispositivo-Token' });
+  const email = (req.body?.email || '').trim();
+
+  db.prepare(
+    `INSERT INTO dispositivos (token, email, creado_en) VALUES (?, ?, ?)
+     ON CONFLICT(token) DO UPDATE SET email = excluded.email`
+  ).run(token, email || null, new Date().toISOString());
+
+  res.status(201).json({ ok: true });
+});
+
+// GET /api/config-publica -> config no sensible que el frontend necesita
+// (Fase 15: nombre del bot de Telegram para armar el link de vinculación).
+// null si no está configurado - el frontend simplemente no muestra el link.
+app.get('/api/config-publica', (req, res) => {
+  res.json({ telegramBotUsername: process.env.TELEGRAM_BOT_USERNAME || null });
+});
+
+// POST /api/telegram-webhook -> Telegram llama acá cuando alguien le manda
+// un mensaje al bot (hay que configurar la URL con setWebhook, ver
+// ROADMAP Fase 15). Solo entiende "/start <token>" - el deep link que
+// arma el frontend (https://t.me/<bot>?start=<token>) ya manda el mensaje
+// con ese formato, así que vincular es un solo tap para el usuario.
+app.post('/api/telegram-webhook', (req, res) => {
+  const secreto = process.env.TELEGRAM_WEBHOOK_SECRET;
+  if (secreto && req.get('X-Telegram-Bot-Api-Secret-Token') !== secreto) {
+    return res.status(401).json({ error: 'No autorizado' });
+  }
+
+  const mensaje = req.body?.message;
+  const match = (mensaje?.text || '').match(/^\/start\s+(\S+)/);
+  if (match && mensaje.chat?.id) {
+    const dispositivoToken = match[1];
+    const chatId = String(mensaje.chat.id);
+    db.prepare(
+      `INSERT INTO dispositivos (token, telegram_chat_id, creado_en) VALUES (?, ?, ?)
+       ON CONFLICT(token) DO UPDATE SET telegram_chat_id = excluded.telegram_chat_id`
+    ).run(dispositivoToken, chatId, new Date().toISOString());
+
+    enviarMensajeTelegram(chatId, '✅ Listo, te vamos a avisar acá cuando baje de precio algo que sigas en Precios Viedma.').catch((err) =>
+      console.error('No pude confirmar la vinculación de Telegram:', err.message)
+    );
+  }
+
+  res.json({ ok: true }); // Telegram espera 200 siempre, si no reintenta el mismo update
 });
 
 // GET /api/canasta -> "canasta básica" de Viedma (Fase 11): evolución del
@@ -196,6 +280,7 @@ app.delete('/api/seguidos/:id', (req, res) => {
 // tiempo, pensado para uso ciudadano/municipal - ver server/canasta.js
 // para cómo se eligieron los productos.
 app.get('/api/canasta', (req, res) => {
+  registrarEvento(db, 'canasta_vista');
   const ids = CANASTA.map((p) => p.producto_id);
   const placeholders = ids.map(() => '?').join(',');
   const rows = db
@@ -216,6 +301,15 @@ app.get('/api/canasta', (req, res) => {
 app.get('/api/estado', (req, res) => {
   const row = db.prepare('SELECT MAX(fecha) as fecha, COUNT(*) as total FROM precios').get();
   res.json(row);
+});
+
+// GET /api/metricas -> uso anónimo y agregado de la app (Fase 16), para
+// responder "¿se usa? ¿qué buscan?" sin abrir precios.db a mano. Sin
+// autenticación (no hay sistema de cuentas todavía) - no está linkeado
+// desde la navegación pública, solo accesible sabiendo la URL.
+app.get('/api/metricas', (req, res) => {
+  const filas = db.prepare('SELECT fecha, tipo, detalle, veces FROM metricas ORDER BY fecha DESC').all();
+  res.json(resumenMetricas(filas));
 });
 
 // Rutas /api/* que no matchean ningún endpoint de arriba -> 404 en JSON

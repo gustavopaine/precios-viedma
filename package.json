@@ -10,7 +10,7 @@
     "sync": "node server/sync.js",
     "backfill-rubro": "node server/backfill-rubro.js",
     "check-alertas": "node server/check-alertas.js",
-    "test": "node --test server/rubro.test.js server/changuito.test.js server/alertas.test.js server/sync.test.js server/canasta.test.js"
+    "test": "node --test server/rubro.test.js server/changuito.test.js server/alertas.test.js server/sync.test.js server/canasta.test.js server/metricas.test.js"
   },
   "dependencies": {
     "adm-zip": "^0.5.14",

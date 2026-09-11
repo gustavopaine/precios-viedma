@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Precios Viedma — Comparador de supermercados</title>
 <link rel="stylesheet" href="style.css" />
+<link rel="manifest" href="/manifest.json" />
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+<meta name="theme-color" content="#1a8f4c" />
 </head>
 <body>
   <header>
@@ -12,6 +15,16 @@
     <p>Compará precios entre Changomás, Cooperativa Obrera, La Anónima y Diarco.</p>
     <p id="estado" class="estado"></p>
     <p class="estado"><a href="/canasta.html">📊 Ver índice de precios (canasta básica)</a></p>
+    <div class="mail-dispositivo">
+      <label for="mail-dispositivo">📧 Tu mail para avisos de baja de precio (opcional):</label>
+      <div class="mail-dispositivo-fila">
+        <input type="email" id="mail-dispositivo" placeholder="tu@mail.com" />
+        <button id="mail-dispositivo-guardar" type="button">Guardar</button>
+        <span id="mail-dispositivo-estado" class="mail-dispositivo-ok"></span>
+      </div>
+      <a id="telegram-link" class="telegram-link" href="#" target="_blank" rel="noopener" hidden>💬 Vincular Telegram para avisos</a>
+      <span id="telegram-vinculado" class="mail-dispositivo-ok" hidden>✓ Telegram vinculado</span>
+    </div>
   </header>
 
   <div id="alerta-sin-datos" class="alerta" role="alert" hidden>
@@ -74,6 +87,8 @@
     </div>
   </div>
 
+  <script src="dispositivo.js"></script>
   <script src="app.js"></script>
+  <script src="sw-register.js"></script>
 </body>
 </html>

@@ -41,11 +41,12 @@ function actualizarBarraChanguito() {
 }
 
 // Seguidos: a diferencia del changuito, esto vive en el server (no
-// localStorage) porque sync.js necesita leerlo para saber a quién avisar
-// por mail cuando un producto seguido baja de precio.
+// localStorage) porque check-alertas.js necesita leerlo para saber a quién
+// avisar por mail cuando un producto seguido baja de precio - pero cada
+// dispositivo ve y controla solo los suyos (Fase 13, X-Dispositivo-Token).
 let seguidos = new Set();
 async function cargarSeguidos() {
-  const res = await fetch('/api/seguidos');
+  const res = await fetchDispositivo('/api/seguidos');
   const data = await res.json();
   seguidos = new Set(data.map((s) => s.producto_id));
 }
@@ -53,15 +54,54 @@ async function cargarSeguidos() {
 async function toggleSeguir(productoId, productoNombre) {
   if (seguidos.has(productoId)) {
     seguidos.delete(productoId);
-    await fetch(`/api/seguidos/${encodeURIComponent(productoId)}`, { method: 'DELETE' });
+    await fetchDispositivo(`/api/seguidos/${encodeURIComponent(productoId)}`, { method: 'DELETE' });
   } else {
     seguidos.add(productoId);
-    await fetch('/api/seguidos', {
+    await fetchDispositivo('/api/seguidos', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ producto_id: productoId, producto_nombre: productoNombre }),
     });
   }
+}
+
+// Mail para alertas (Fase 13): opcional, sin él "seguir" productos sigue
+// funcionando, solo no llegan avisos por mail.
+async function cargarMailDispositivo() {
+  const res = await fetchDispositivo('/api/dispositivo');
+  const data = await res.json();
+  document.getElementById('mail-dispositivo').value = data.email || '';
+
+  if (data.telegramVinculado) {
+    document.getElementById('telegram-link').hidden = true;
+    document.getElementById('telegram-vinculado').hidden = false;
+  }
+}
+
+async function guardarMailDispositivo() {
+  const email = document.getElementById('mail-dispositivo').value.trim();
+  await fetchDispositivo('/api/dispositivo', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  const estadoMail = document.getElementById('mail-dispositivo-estado');
+  estadoMail.textContent = email ? '✓ Guardado' : '✓ Mail sacado';
+  setTimeout(() => (estadoMail.textContent = ''), 2500);
+}
+
+// Telegram (Fase 15): deep link "https://t.me/<bot>?start=<token>" - al
+// tocarlo y apretar "Iniciar" en Telegram, el bot recibe "/start <token>"
+// y el webhook (server/index.js) vincula el chat sin que el usuario tenga
+// que copiar/pegar ningún código a mano.
+async function cargarLinkTelegram() {
+  const res = await fetch('/api/config-publica');
+  const data = await res.json();
+  if (!data.telegramBotUsername) return; // no hay bot configurado todavía - no mostramos nada roto
+
+  const link = document.getElementById('telegram-link');
+  link.href = `https://t.me/${data.telegramBotUsername}?start=${encodeURIComponent(TOKEN_DISPOSITIVO)}`;
+  link.hidden = false;
 }
 
 // Se guarda el último resultado crudo (sin filtrar) para poder re-renderizar
@@ -475,3 +515,6 @@ actualizarBarraChanguito();
 cargarEstado();
 cargarOfertas();
 cargarSeguidos();
+cargarMailDispositivo();
+cargarLinkTelegram();
+document.getElementById('mail-dispositivo-guardar').addEventListener('click', guardarMailDispositivo);

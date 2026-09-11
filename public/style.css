@@ -40,6 +40,64 @@ header h1 { margin: 0 0 0.25rem; }
 header p { margin: 0.25rem 0; color: var(--muted); }
 .estado { font-size: 0.85rem; }
 
+.mail-dispositivo {
+  max-width: 400px;
+  margin: 0.6rem auto 0;
+  text-align: left;
+}
+
+.mail-dispositivo label {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-bottom: 0.3rem;
+}
+
+.mail-dispositivo-fila {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.mail-dispositivo-fila input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid #d0d5dd;
+  border-radius: 8px;
+  font-size: 0.85rem;
+}
+
+.mail-dispositivo-fila button {
+  min-height: 40px;
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--verde);
+  background: #fff;
+  color: var(--verde);
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 0.8rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.mail-dispositivo-ok {
+  font-size: 0.75rem;
+  color: var(--verde);
+  font-weight: 600;
+}
+
+.telegram-link {
+  display: inline-block;
+  margin-top: 0.5rem;
+  font-size: 0.8rem;
+  color: #229ed9;
+  text-decoration: none;
+  font-weight: 600;
+}
+.telegram-link:hover { text-decoration: underline; }
+
 main { max-width: 700px; margin: 0 auto; }
 
 .alerta {

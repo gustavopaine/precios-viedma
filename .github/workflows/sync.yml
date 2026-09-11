@@ -40,4 +40,3 @@ jobs:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           SMTP_FROM: ${{ secrets.SMTP_FROM }}
-          ALERTA_EMAIL_TO: ${{ secrets.ALERTA_EMAIL_TO }}

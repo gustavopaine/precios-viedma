@@ -562,6 +562,26 @@ Tareas:
 productos diferentes sin pisarse entre sí, y cada uno recibe alertas solo
 de lo suyo.
 
+**Estado (2026-09-11): cumplido.** Token anónimo por dispositivo
+(`crypto.randomUUID()` en `localStorage`, `public/dispositivo.js`) viajando
+en el header `X-Dispositivo-Token`. `seguidos` migró de PK simple
+(`producto_id`) a PK compuesta (`producto_id`, `dispositivo_token`) -
+SQLite no permite `ALTER TABLE` para cambiar la PK, así que
+`server/db.js` reconstruye la tabla (`migrarSeguidosMultiDispositivo`);
+los seguidos previos a esta fase (ninguno en la práctica - se verificó
+antes de migrar) quedan bajo el token `'legacy'`. Tabla `dispositivos`
+nueva (token, email opcional). Nuevos endpoints `GET/POST /api/dispositivo`
+para que cada quien registre su mail. `check-alertas.js` agrupa las bajas
+por dispositivo (`agruparBajasPorDispositivo`, con TDD) y manda un mail
+por persona, no uno global.
+
+Probado en vivo con Playwright simulando 2 "dispositivos" reales (perfiles
+de navegador separados): cada uno con su propio token, su propio mail
+registrado, y cada `GET /api/seguidos` devuelve solo lo de ese dispositivo
+- confirmado también directo en la DB. Se simuló una baja de precio real
+en el producto que seguía el dispositivo 1: `check-alertas.js` avisó
+*solo* de ese dispositivo, sin mencionar al 2.
+
 ---
 
 ## Fase 14 — PWA: instalable en el celular
@@ -589,6 +609,23 @@ Tareas:
 **Listo cuando:** Chrome Android ofrece instalar la app, y una vez
 instalada abre a pantalla completa sin la barra de direcciones.
 
+**Estado (2026-09-11): código completo, falta confirmar en un Android
+real.** `manifest.json` con ícono SVG (`public/icons/icon.svg`, `sizes:
+"any"` - evita depender de generar PNGs en varios tamaños, que no tenía
+forma de hacer en este entorno sin sumar una dependencia de imagen nueva),
+linkeado desde `index.html` y `canasta.html`. Service worker
+(`public/sw.js`) cachea el shell (HTML/CSS/JS) con estrategia cache-then-
+network-update, y deja pasar `/api/*` sin cachear nunca (los precios
+siempre tienen que ser frescos). Registrado desde `public/sw-register.js`.
+
+Verificado con Playwright: el service worker se registra sin errores de
+consola, el manifest es JSON válido y resuelve con 200. **Lo que no pude
+verificar** es el criterio literal de "Listo cuando" (que Chrome Android
+ofrezca instalar la app) - eso depende de las heurísticas de
+instalabilidad del navegador en un dispositivo Android real, no
+reproducible desde un navegador headless de escritorio. Probarlo desde el
+celular una vez que la app esté desplegada (Fase 5).
+
 ---
 
 ## Fase 15 — Notificaciones por Telegram (alternativa a mail)
@@ -614,6 +651,28 @@ Tareas:
 **Listo cuando:** una baja de precio real dispara un mensaje de Telegram
 de prueba, sin tocar el flujo de mail existente.
 
+**Estado (2026-09-11): código completo con TDD, falta un bot real para
+probar el envío de verdad.** `enviarAlertaTelegram` en `alertas.js` (mismo
+patrón que el mail: función de envío inyectada, mockeada en los tests) +
+`server/telegram.js` (la llamada HTTP real a la API de Telegram, separada
+para no meter `node-fetch` dentro de `alertas.js`). Flujo de vinculación
+más simple que el planeado originalmente: en vez de pedirle al usuario que
+copie un código a mano, se usa un deep link
+`https://t.me/<bot>?start=<token>` - un solo tap en Telegram manda
+`/start <token>` al webhook (`POST /api/telegram-webhook`), que vincula el
+`chat_id` al dispositivo automáticamente. `dispositivos.telegram_chat_id`
+agregado (migración). `check-alertas.js` manda por mail Y/O Telegram según
+qué tenga vinculado cada dispositivo (no son excluyentes).
+
+Probado en vivo: simulé un webhook real (`POST /api/telegram-webhook` con
+un `/start <token>` de prueba) y confirmé que vincula el `chat_id`
+correctamente en la DB, que `GET /api/dispositivo` lo refleja, y que la
+falla al mandar el mensaje de confirmación (sin `TELEGRAM_BOT_TOKEN` real)
+se loguea sin romper el endpoint (degradación con gracia). **Lo que falta**
+para el criterio literal: un bot de verdad creado con @BotFather (el
+usuario tiene que hacerlo, no puedo crear cuentas de Telegram) y correr
+`setWebhook` una vez desplegado (Fase 5) - instrucciones en `.env.example`.
+
 ---
 
 ## Fase 16 — Observabilidad: saber si la app se usa de verdad
@@ -635,6 +694,37 @@ Tareas:
 
 **Listo cuando:** existe una forma de responder "¿cuánta gente usó la app
 esta semana y qué buscó más?" sin tener que abrir `precios.db` a mano.
+
+**Estado (2026-09-11): cumplido, las 3 tareas.**
+1. Tabla `metricas` (fecha, tipo, detalle, veces) - agregado puro, nunca
+   guarda quién hizo qué. `registrarEvento`/`resumenMetricas` en
+   `server/metricas.js`, con TDD (encontró y corrigió un error propio de
+   nombre de campo en el primer test - `busquedas` vs. `busqueda` - antes
+   de integrar). Instrumentado en `/api/buscar` (término normalizado a
+   minúsculas), `POST /api/changuito` y `GET /api/canasta`.
+2. `GET /api/metricas` + `public/metricas.html` (tabla de eventos por día
+   y ranking de términos más buscados). **Sin autenticación** - no hay
+   sistema de cuentas admin todavía (relacionado con la Fase 13), así que
+   por ahora es "seguridad por oscuridad": no está linkeado desde la
+   navegación pública, pero cualquiera que adivine la URL puede verlo. No
+   es sensible (no hay datos personales, es todo agregado), pero vale la
+   pena una protección real si esto crece.
+3. `server/scheduler.js`: si pasaron 4hs de margen desde la hora objetivo
+   y el sync de hoy sigue sin cerrar (viene fallando en reintentos
+   horarios), manda un aviso por `SYNC_WEBHOOK_URL` (una sola vez por día,
+   tabla `alertas_infra_enviadas`). De paso corrigiendo un bug real
+   que esto expuso: `chequearYCorrer()` marcaba el día como "ya corrido"
+   aunque `sync.js` hubiera fallado (por `correrScript` no propagaba el
+   código de salida), lo que hubiera impedido tanto el reintento horario
+   como esta misma alerta de atraso. Ahora `correrScript` devuelve si
+   terminó OK, y el día solo se marca si el sync realmente funcionó.
+   **Limitación real:** esto detecta "el proceso sigue vivo pero el sync
+   no cierra nunca", no "el proceso se cayó del todo" - para eso haría
+   falta un monitor externo (fuera del alcance de esta fase).
+
+Probado en vivo: disparé búsquedas/changuito/canasta reales contra el
+server, confirmé el conteo correcto en `/api/metricas`, y la página
+`/metricas.html` los muestra bien con Playwright (0 errores de consola).
 
 ---
 
