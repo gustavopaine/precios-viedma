@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Precios Viedma — Comparador de supermercados</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <h1>🛒 Precios Viedma</h1>
+    <p>Compará precios entre Changomás, Cooperativa Obrera, La Anónima y Diarco.</p>
+    <p id="estado" class="estado"></p>
+  </header>
+
+  <div id="alerta-sin-datos" class="alerta" role="alert" hidden>
+    <strong>Todavía no hay precios cargados.</strong>
+    <p>Corré <code>npm run sync</code> en el servidor para descargar los precios del día desde SEPA.</p>
+  </div>
+
+  <main>
+    <section id="ofertas-destacadas" class="ofertas-section" hidden>
+      <h2>🔥 Ofertas destacadas</h2>
+      <div id="ofertas-lista" class="ofertas-lista"></div>
+    </section>
+
+    <div class="barra-controles">
+      <div class="fila-buscadores">
+        <input id="buscador" type="text" placeholder="Buscá un producto, ej: aceite, fideos, leche..." aria-label="Buscar producto" />
+        <input id="buscador-ean" type="text" inputmode="numeric" placeholder="Código de barras (EAN)" aria-label="Buscar por código de barras" class="buscador-ean" />
+      </div>
+      <div class="barra-fila2">
+        <span id="fecha-sticky" class="fecha-sticky"></span>
+        <fieldset class="filtro-cadenas">
+          <legend class="sr-only">Mostrar cadenas</legend>
+          <label><input type="checkbox" class="filtro-cadena" value="Changomás" checked /> Changomás</label>
+          <label><input type="checkbox" class="filtro-cadena" value="Cooperativa Obrera" checked /> Coop. Obrera</label>
+          <label><input type="checkbox" class="filtro-cadena" value="La Anónima" checked /> La Anónima</label>
+          <label><input type="checkbox" class="filtro-cadena" value="Diarco" checked /> Diarco</label>
+        </fieldset>
+      </div>
+      <div class="barra-fila3">
+        <fieldset class="filtro-rubros">
+          <legend class="sr-only">Mostrar rubros</legend>
+          <label><input type="checkbox" class="filtro-rubro" value="Almacén" checked /> Almacén</label>
+          <label><input type="checkbox" class="filtro-rubro" value="Limpieza" checked /> Limpieza</label>
+          <label><input type="checkbox" class="filtro-rubro" value="Higiene y Perfumería" checked /> Higiene</label>
+          <label><input type="checkbox" class="filtro-rubro" value="Electrodomésticos" checked /> Electro</label>
+          <label><input type="checkbox" class="filtro-rubro" value="Construcción" checked /> Construcción</label>
+        </fieldset>
+      </div>
+    </div>
+
+    <div id="resultados"></div>
+  </main>
+
+  <div id="changuito-bar" class="changuito-bar" hidden>
+    <span id="changuito-count"></span>
+    <div class="changuito-bar-botones">
+      <button id="changuito-ver" type="button">Ver total por supermercado</button>
+      <button id="changuito-vaciar" type="button" class="btn-secundario">Vaciar</button>
+    </div>
+  </div>
+
+  <div id="changuito-modal" class="modal-overlay" hidden>
+    <div class="modal" role="dialog" aria-label="Changuito ideal">
+      <div class="modal-header">
+        <h2>🛒 Tu changuito en cada supermercado</h2>
+        <button id="changuito-cerrar" type="button" class="btn-cerrar" aria-label="Cerrar">✕</button>
+      </div>
+      <div id="changuito-items" class="changuito-items"></div>
+      <div id="changuito-totales" class="changuito-totales"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

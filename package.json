@@ -1,0 +1,23 @@
+{
+  "name": "precios-viedma",
+  "version": "0.1.0",
+  "description": "Comparador de precios de supermercados en Viedma (SEPA / Precios Claros)",
+  "license": "MIT",
+  "main": "server/index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server/index.js",
+    "sync": "node server/sync.js",
+    "backfill-rubro": "node server/backfill-rubro.js",
+    "test": "node --test server/rubro.test.js"
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.14",
+    "better-sqlite3": "^11.3.0",
+    "csv-parse": "^5.5.6",
+    "dotenv": "^17.4.2",
+    "express": "^4.19.2",
+    "node-fetch": "^2.7.0",
+    "nodemailer": "^10.0.1"
+  }
+}

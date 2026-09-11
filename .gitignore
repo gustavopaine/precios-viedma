@@ -1,0 +1,11 @@
+node_modules/
+.env
+.env.*
+!.env.example
+
+# Dato regenerable con `npm run sync` - no es código fuente, y crece cada
+# día (no queremos hacer crecer la historia del repo sin límite).
+precios.db
+
+# Caché local de la herramienta de análisis /graphify - no es código fuente.
+graphify-out/
