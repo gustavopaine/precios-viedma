@@ -1,0 +1,81 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { calcularChanguito } = require('./changuito');
+
+// Fixture fijo: 3 productos, 3 sucursales, precios elegidos a mano para que
+// dividir la compra sea más barato que cualquier sucursal sola (P1 más
+// barato en B, P2 y P3 más baratos en C).
+const filas3x3 = [
+  { producto_id: 'P1', cadena: 'A', direccion: 'Suc A', precio_lista: 100, precio_promo1: null, precio_promo2: null },
+  { producto_id: 'P2', cadena: 'A', direccion: 'Suc A', precio_lista: 200, precio_promo1: null, precio_promo2: null },
+  { producto_id: 'P3', cadena: 'A', direccion: 'Suc A', precio_lista: 300, precio_promo1: null, precio_promo2: null },
+  { producto_id: 'P1', cadena: 'B', direccion: 'Suc B', precio_lista: 90, precio_promo1: null, precio_promo2: null },
+  { producto_id: 'P2', cadena: 'B', direccion: 'Suc B', precio_lista: 250, precio_promo1: null, precio_promo2: null },
+  { producto_id: 'P3', cadena: 'B', direccion: 'Suc B', precio_lista: 280, precio_promo1: null, precio_promo2: null },
+  { producto_id: 'P1', cadena: 'C', direccion: 'Suc C', precio_lista: 120, precio_promo1: null, precio_promo2: null },
+  { producto_id: 'P2', cadena: 'C', direccion: 'Suc C', precio_lista: 180, precio_promo1: null, precio_promo2: null },
+  { producto_id: 'P3', cadena: 'C', direccion: 'Suc C', precio_lista: 260, precio_promo1: null, precio_promo2: null },
+];
+
+test('single-store: ordena las sucursales por más productos disponibles y luego por total más barato', () => {
+  const r = calcularChanguito(filas3x3, ['P1', 'P2', 'P3']);
+  assert.equal(r.totales[0].direccion, 'Suc C');
+  assert.equal(r.totales[0].total, 560); // 120+180+260
+  assert.equal(r.totales[0].disponibles, 3);
+});
+
+test('dividido: suma el precio más barato de cada producto entre todas las sucursales', () => {
+  const r = calcularChanguito(filas3x3, ['P1', 'P2', 'P3']);
+  assert.equal(r.dividido.total, 530); // P1@B=90 + P2@C=180 + P3@C=260
+  assert.equal(r.dividido.disponibles, 3);
+  const p1 = r.dividido.detalle.find((d) => d.producto_id === 'P1');
+  assert.equal(p1.direccion, 'Suc B');
+  assert.equal(p1.precio, 90);
+});
+
+test('ahorro: compara el mejor total de una sola sucursal contra el dividido', () => {
+  const r = calcularChanguito(filas3x3, ['P1', 'P2', 'P3']);
+  assert.equal(r.ahorro.monto, 30); // 560 - 530
+  assert.equal(Math.round(r.ahorro.porcentaje * 100) / 100, 5.36); // 30/560*100
+});
+
+test('usa el mejor precio (promo si es más barato que el de lista) para el dividido', () => {
+  const filas = [
+    { producto_id: 'P1', cadena: 'A', direccion: 'Suc A', precio_lista: 100, precio_promo1: 60, precio_promo2: null },
+    { producto_id: 'P1', cadena: 'B', direccion: 'Suc B', precio_lista: 90, precio_promo1: null, precio_promo2: null },
+  ];
+  const r = calcularChanguito(filas, ['P1']);
+  assert.equal(r.dividido.total, 60);
+  assert.equal(r.dividido.detalle[0].direccion, 'Suc A');
+});
+
+test('productos sin ninguna fila quedan en faltantes y no rompen el cálculo', () => {
+  const r = calcularChanguito(filas3x3, ['P1', 'P2', 'P3', 'NO_EXISTE']);
+  assert.deepEqual(r.dividido.faltantes, ['NO_EXISTE']);
+  assert.equal(r.dividido.disponibles, 3);
+  assert.equal(r.dividido.de, 4);
+  for (const t of r.totales) assert.deepEqual(t.faltantes, ['NO_EXISTE']);
+});
+
+// Bug real encontrado probando con datos reales de producción: si ninguna
+// sucursal individual cubre TODOS los productos que sí cubre "dividido"
+// (combinando sucursales), comparar sus totales daba un "ahorro" negativo
+// sin sentido - son conjuntos de productos distintos, no una comparación
+// válida ("dividido" cubre más cosas, por eso cuesta más en total).
+test('ahorro es null si ninguna sucursal individual cubre tantos productos como el dividido', () => {
+  const filas = [
+    { producto_id: 'P1', cadena: 'A', direccion: 'Suc A', precio_lista: 10, precio_promo1: null, precio_promo2: null },
+    { producto_id: 'P2', cadena: 'B', direccion: 'Suc B', precio_lista: 10, precio_promo1: null, precio_promo2: null },
+  ];
+  const r = calcularChanguito(filas, ['P1', 'P2']);
+  assert.equal(r.dividido.disponibles, 2);
+  assert.equal(r.totales.every((t) => t.disponibles < 2), true);
+  assert.equal(r.ahorro, null);
+});
+
+test('lista vacía de filas da totales vacíos sin tirar error', () => {
+  const r = calcularChanguito([], ['P1', 'P2']);
+  assert.deepEqual(r.totales, []);
+  assert.equal(r.dividido.total, 0);
+  assert.deepEqual(r.dividido.faltantes, ['P1', 'P2']);
+});
