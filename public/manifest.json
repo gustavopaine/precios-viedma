@@ -1,0 +1,14 @@
+{
+  "name": "Precios Viedma",
+  "short_name": "Precios Viedma",
+  "description": "Comparador de precios de supermercados en Viedma (SEPA / Precios Claros)",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f7f5",
+  "theme_color": "#1a8f4c",
+  "lang": "es-AR",
+  "icons": [
+    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
