@@ -1,0 +1,8 @@
+node_modules
+precios.db
+.env
+.env.*
+!.env.example
+.git
+graphify-out
+*.md

@@ -1,0 +1,42 @@
+# Config de despliegue en Fly.io (ROADMAP Fase 5). El nombre de app puede
+# estar tomado - `fly launch` lo va a pedir/ajustar la primera vez.
+app = "precios-viedma"
+primary_region = "gru" # São Paulo - la región de Fly.io más cercana a Viedma
+
+[build]
+
+[env]
+  PORT = "3000"
+  # Prende el scheduler interno que corre sync + check-alertas una vez por
+  # día (server/scheduler.js) - deliberadamente NO se activa en desarrollo
+  # local (ver index.js), solo acá en el server desplegado.
+  ENABLE_SCHEDULER = "true"
+  DB_PATH = "/data/precios.db"
+
+[mounts]
+  source = "precios_viedma_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  auto_stop_machines = false
+  auto_start_machines = true
+  # min_machines_running = 1: el scheduler necesita que el proceso esté
+  # vivo para chequear la hora cada tanto - con auto-stop a 0 el sync diario
+  # no correría solo mientras no haya tráfico. Cuesta un poco más que
+  # scale-to-zero, pero entra en la capa gratis de Fly.io (hasta 3 VMs
+  # shared-cpu-1x pequeñas).
+  min_machines_running = 1
+
+[[vm]]
+  size = "shared-cpu-1x"
+  # 256mb (el tamaño más chico/barato) para arrancar. El sync se quedó sin
+  # memoria localmente hoy (ver ROADMAP Fase 7), pero fue con la PC ya
+  # usando >7GB de 8GB por otras apps (Firefox, VS Code, etc.) - en una VM
+  # de Fly.io dedicada, sin nada más compitiendo, el sync de un comercio a
+  # la vez probablemente entra en 256mb. Si el sync desplegado se queda sin
+  # memoria (revisar logs con `fly logs`), subir memory a "512mb" - eso sí
+  # puede salirse de cualquier capa gratis, así que confirmar el costo
+  # antes de subirlo.
+  memory = "256mb"
