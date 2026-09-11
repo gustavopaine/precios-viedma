@@ -112,13 +112,23 @@ async function downloadOuterZip(zipUrl) {
   return new AdmZip(buffer);
 }
 
-// Algunos comercios traen el CSV con BOM UTF-8 y otros no (inconsistente en
-// datos reales) - se lo saca a mano en vez de confiar en detección automática.
-function parseCsvEntry(zip, fileName) {
-  const entry = zip.getEntries().find((e) => e.entryName.toLowerCase().endsWith(fileName));
-  if (!entry) return null;
-  const text = entry.getData().toString('utf8').replace(/^﻿/, '');
+// Separado de parseCsvEntry (que depende de AdmZip) para poder testear el
+// parseo en sí contra fixtures de texto fijas, sin necesitar un zip real -
+// ver server/sync.test.js.
+function parseCsvTexto(textoCrudo) {
+  const text = textoCrudo.replace(/^﻿/, ''); // BOM UTF-8 (algunos comercios lo traen, otros no)
   if (!text.trim()) return [];
+
+  // Al menos un comercio (confirmado en vivo: id_comercio 68) termina el CSV
+  // con una línea suelta "Última actualización: <fecha>" en vez de un CSV
+  // limpio - sin sacarla, relax_column_count la deja pasar como una fila de
+  // datos corrupta (un solo campo poblado, el resto vacíos) que sobrevive
+  // el parseo aunque no sea una fila real.
+  const sinFooter = text
+    .split(/\r?\n/)
+    .filter((linea) => !linea.trim().startsWith('Última actualización'))
+    .join('\n');
+
   // relax_column_count: los CSV reales de SEPA traen líneas finales casi
   // vacías (un solo espacio, no un salto de línea limpio) que no matchean el
   // conteo de columnas del header y por default tiran "Invalid Record Length".
@@ -127,7 +137,15 @@ function parseCsvEntry(zip, fileName) {
   // escapeo CSV real - con quoting activado csv-parse la interpreta como
   // delimitador y tira "Invalid Opening Quote". El archivo separa por "|", no
   // depende de comillas para nada, así que se las trata como texto literal.
-  return parse(text, { columns: true, skip_empty_lines: true, trim: true, delimiter: '|', relax_column_count: true, quote: null });
+  return parse(sinFooter, { columns: true, skip_empty_lines: true, trim: true, delimiter: '|', relax_column_count: true, quote: null });
+}
+
+// Algunos comercios traen el CSV con BOM UTF-8 y otros no (inconsistente en
+// datos reales) - se lo saca a mano en vez de confiar en detección automática.
+function parseCsvEntry(zip, fileName) {
+  const entry = zip.getEntries().find((e) => e.entryName.toLowerCase().endsWith(fileName));
+  if (!entry) return null;
+  return parseCsvTexto(entry.getData().toString('utf8'));
 }
 
 function bandCoincideConCadena(bandera, cadenaBandera) {
@@ -353,11 +371,21 @@ async function main() {
   return fallidos.length === 0;
 }
 
-main()
-  .then((ok) => process.exit(ok ? 0 : 1))
-  .catch((err) => {
-    // Esto solo debería dispararse por un error fuera del loop de syncTipo
-    // (ej. falla al inicializar la conexión a la DB).
-    console.error('Error inesperado en sync:', err);
-    process.exit(1);
-  });
+// Solo corre main() si el archivo se ejecuta directamente (`node
+// server/sync.js` / `npm run sync`), no cuando otro módulo lo requiere
+// (ej. los tests de server/sync.test.js) - un require() sin este guard
+// dispararía un sync completo contra la red real, algo que ya pasó una vez
+// sin querer y colgó la máquina por memoria (ver ROADMAP Fase 7, nota de
+// verificación pendiente).
+if (require.main === module) {
+  main()
+    .then((ok) => process.exit(ok ? 0 : 1))
+    .catch((err) => {
+      // Esto solo debería dispararse por un error fuera del loop de syncTipo
+      // (ej. falla al inicializar la conexión a la DB).
+      console.error('Error inesperado en sync:', err);
+      process.exit(1);
+    });
+}
+
+module.exports = { parseCsvTexto, pickColumn, bandCoincideConCadena, matchTrackedSucursal, fechaDelDataset, COLUMNS };

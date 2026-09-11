@@ -397,17 +397,55 @@ async function abrirChanguitoModal() {
     body: JSON.stringify({ producto_ids: ids }),
   });
   const data = await res.json();
-  renderChanguitoTotales(data.totales, ids.length);
+  renderChanguitoTotales(data, ids.length);
 }
 
-function renderChanguitoTotales(totales, totalProductos) {
+function renderChanguitoTotales(data, totalProductos) {
+  const { totales, dividido, ahorro } = data;
   if (!totales.length) {
     changuitoTotalesEl.innerHTML = '<p class="vacio">Ninguna sucursal tiene precios de estos productos hoy.</p>';
     return;
   }
-  changuitoTotalesEl.innerHTML = totales
-    .map(
-      (t, i) => `
+
+  // "Dividido" vale la pena mostrarlo en 2 casos: si ahorra plata contra la
+  // mejor sucursal que cubre lo mismo (ahorro != null porque hay una
+  // sucursal con cobertura equivalente - ver server/changuito.js), o si
+  // ninguna sucursal individual cubre tantos productos como combinando
+  // varias (ahorro null pero dividido.disponibles > lo máximo que consigue
+  // una sola sucursal - ahí no hay "ahorro" en pesos para comparar, pero sí
+  // el beneficio real de completar la lista).
+  const mejorCoberturaUnaSola = Math.max(0, ...totales.map((t) => t.disponibles));
+  const completaMasQueUnaSola = dividido && dividido.disponibles > mejorCoberturaUnaSola;
+  const badge =
+    ahorro && ahorro.monto > 0
+      ? `<span class="changuito-ahorro-badge">Ahorrás $${ahorro.monto.toFixed(2)} (${ahorro.porcentaje.toFixed(1)}%)</span>`
+      : `<span class="changuito-ahorro-badge">Ninguna sucursal sola llega a ${dividido.disponibles}/${totalProductos}</span>`;
+
+  const dividendoBloque =
+    dividido && ((ahorro && ahorro.monto > 0) || completaMasQueUnaSola)
+      ? `
+        <div class="changuito-dividido">
+          <div class="changuito-dividido-header">
+            <span>🔀 Dividido entre sucursales</span>
+            ${badge}
+          </div>
+          <div class="changuito-dividido-disp">${dividido.disponibles} de ${totalProductos} productos disponibles</div>
+          <div class="changuito-dividido-monto">$${dividido.total.toFixed(2)}</div>
+          <details class="changuito-dividido-detalle">
+            <summary>Ver dónde comprar cada producto</summary>
+            ${dividido.detalle
+              .map((d) => `<div class="changuito-detalle-fila"><span>${changuito[d.producto_id]?.producto || d.producto_id}</span><span>${d.cadena} — $${d.precio.toFixed(2)}</span></div>`)
+              .join('')}
+          </details>
+        </div>
+      `
+      : '';
+
+  changuitoTotalesEl.innerHTML =
+    dividendoBloque +
+    totales
+      .map(
+        (t, i) => `
         <div class="changuito-total-fila ${i === 0 ? 'mejor' : ''}">
           <div>
             <div class="changuito-total-cadena">${t.cadena} — ${t.direccion}</div>
@@ -416,8 +454,8 @@ function renderChanguitoTotales(totales, totalProductos) {
           <div class="changuito-total-monto">$${t.total.toFixed(2)}</div>
         </div>
       `
-    )
-    .join('');
+      )
+      .join('');
 }
 
 changuitoItemsEl.addEventListener('click', (e) => {

@@ -339,6 +339,39 @@ Tareas:
 promos aparecen en una sección separada del comparador público, y el
 fallo de una cuenta no tira abajo el resto de la app.
 
+**Estado (2026-09-11): tarea 1 (investigación) hecha, a pedido del
+usuario - sin login todavía.**
+- **Changomás: hallazgo real.** `masonline.com.ar` (su e-commerce) corre
+  sobre **VTEX** (confirmado por headers `X-VTEX-*`), que expone una API
+  pública de catálogo sin login:
+  `GET https://www.masonline.com.ar/api/catalog_system/pub/products/search/<término>`.
+  Probada en vivo: devuelve nombre, EAN y precio actual reales (ej. "Aceite
+  En Aerosol Natura... 120 Ml", EAN 7790272000831, $4649). El EAN calza con
+  el mismo `producto_id` que ya usa SEPA, así que en teoría se podría cruzar.
+  OJO: esto es catálogo público de e-commerce (precio online, actualizado
+  en tiempo real), NO las promos personales de puntos/cupones de una cuenta
+  - no reemplaza el login, pero sí da una fuente pública extra más fresca
+  que el batch diario de SEPA para esta cadena puntual. Antes de usarla en
+  serio: revisar los términos de uso de masonline.com.ar (no se revisaron
+  todavía, más allá de confirmar que el endpoint responde).
+- **La Anónima y Cooperativa Obrera: inconcluso.** Sus sitios
+  (`supermercado.laanonimaonline.com`, `cooperativaobrera.coop`) devuelven
+  403 Forbidden incluso con un User-Agent de navegador real - podría ser
+  bloqueo deliberado de bots o solo protección de CDN/WAF que necesitaría
+  un navegador real (no un curl) para pasar. No se investigó más a fondo
+  para no insistir contra un bloqueo explícito sin la autorización del
+  usuario.
+- **Diarco: nada encontrado.** Su sitio (`diarco.com.ar`) es WordPress (API
+  `wp-json` es de contenido/blog, no de catálogo de productos). "Diarco
+  Club" (su programa de beneficios) requiere registro; no se encontró
+  ningún indicio de API pública de catálogo.
+
+Ninguna de las 4 tiene una API pública de **promos personalizadas** (por
+definición, personalizar implica saber quién sos - necesita login). Para
+esa parte específica de la Fase 8 sigue haciendo falta Playwright + login
++ credenciales reales del usuario en `.env`, tal como estaba planeado -
+pendiente de que el usuario decida avanzar con eso.
+
 ---
 
 ## Fase 9 — "Changuito ideal" avanzado
@@ -355,16 +388,23 @@ Tareas:
 **Listo cuando:** con una lista de 10+ productos, la app muestra ambas
 opciones (single-store vs. split) con el total y el ahorro de cada una.
 
-**Estado (2026-09-10): parcial.** Ya existe `POST /api/changuito` +
-modal en el frontend (tareas 1-2 cubiertas: lista personal en
-`localStorage`, mejor precio por producto). Probado en vivo con 2 EAN
-reales: devuelve el total correcto por sucursal, ordenado de más barato a
-más caro (verificado: Cooperativa Obrera $8.888 vs. La Anónima $16.300 para
-los mismos 2 productos). **Falta la tarea 3-4**, que es el corazón de esta
-fase: no compara "todo en un lugar" contra "dividido entre sucursales" ni
-muestra el ahorro de partir la compra - solo lista sucursales de a una. Eso
-es trabajo nuevo, no solo verificación; no lo empecé sin antes charlar
-diseño/TDD con el usuario.
+**Estado (2026-09-11): cumplido.** `server/changuito.js` implementa el
+cálculo puro (separado de la DB para poder testearlo), con TDD - 9 tests en
+`server/changuito.test.js`. `POST /api/changuito` ahora devuelve `totales`
+(single-store, sin cambios), `dividido` (mejor precio de cada producto
+combinando sucursales) y `ahorro`.
+
+Bug real encontrado probando con datos de producción (no con el fixture
+sintético, que por construcción no lo exponía): comparar el total de
+"dividido" contra la sucursal más barata cuando esa sucursal cubre MENOS
+productos que el dividido daba un ahorro negativo sin sentido (ej. "-$13.515,
+-63%") - son canastas de productos distintas, no una comparación válida. Se
+corrigió: el ahorro en pesos solo se calcula contra una sucursal que cubra
+exactamente la misma cantidad de productos que el dividido; si ninguna
+llega, `ahorro` es `null` y el frontend en cambio muestra "ninguna sucursal
+sola llega a N/N productos" (el beneficio real ahí es completar la lista,
+no un ahorro en pesos). Verificado en vivo con Playwright en los dos casos
+(ahorro positivo y ahorro null).
 
 ---
 
@@ -391,14 +431,29 @@ Tarea 2 (`GET /api/historico` + sparkline SVG en el frontend) ya existe y
 la probé en vivo. Todavía solo hay 3 días de datos acumulados (08 al 10 de
 septiembre), así que no se puede verificar el criterio de 30 días todavía
 - va a cumplirse solo con el tiempo si el sync diario sigue corriendo.
-**Tarea 3 (alertas mail/Telegram) NO está implementada:** existe la tabla
-`seguidos` y los endpoints para marcar/desmarcar productos seguidos, y
-`nodemailer` está instalado en `package.json`, pero no hay ningún código
-que lo use (`grep` en `server/` no encontró ninguna referencia) - no hay
-ningún proceso que compare precios de seguidos día a día ni dispare un
-mail o mensaje de Telegram. Es trabajo nuevo real (elegir mail vs.
-Telegram, credenciales, cuándo correr el chequeo) - no lo arranqué sin
-antes consultar con el usuario.
+**Tarea 3 implementada (2026-09-11) con TDD:** `server/alertas.js`
+(`detectarBajas`, `formatearCuerpo`, `enviarAlertaBajas` - 8 tests en
+`server/alertas.test.js`, mockeando solo el transporter de nodemailer en el
+borde del sistema) + `server/check-alertas.js` (orquesta: lee `seguidos`,
+busca el mejor precio de hoy de cada uno en cualquier sucursal trackeada,
+compara contra `seguidos.ultimo_precio`, manda mail si bajó, actualiza
+`ultimo_precio` para la próxima comparación). Columna `seguidos.ultimo_precio`
+agregada vía migración (mismo patrón que `rubro`).
+
+Elegí **mail** (no Telegram) porque `nodemailer` ya era una dependencia
+instalada sin usar - evita sumar una integración nueva. Sin
+`SMTP_HOST`/`SMTP_USER`/`SMTP_PASS`/`ALERTA_EMAIL_TO` en el entorno (ver
+`.env.example`), `npm run check-alertas` corre en modo dry-run (loguea las
+bajas en vez de mandar mail) - así se puede probar sin credenciales reales.
+**No pude verificar el envío de un mail real** porque necesita las
+credenciales SMTP del usuario, que nunca deben pasar por el chat - queda
+pendiente que el usuario complete `.env` y corra `npm run check-alertas`
+una vez para confirmar que le llega el mail de prueba.
+
+El chequeo diario corre automáticamente vía `server/scheduler.js` dentro
+del proceso desplegado (ver Fase 5) - GitHub Actions dejó de ser viable
+para esto desde que `precios.db` se sacó del repo (ver nota en
+`.github/workflows/sync.yml`).
 
 ---
 
@@ -416,6 +471,25 @@ Tareas:
 **Listo cuando:** existe una URL pública, sin necesidad de buscar nada,
 que muestre ese índice de forma clara y con fuente citada.
 
+**Estado (2026-09-11): cumplido.** Canasta de 10 productos elegidos a mano
+(`server/canasta.js`) entre los que ya reporta SEPA para Viedma,
+priorizando los que aparecen en más de una cadena (aceite, arroz, fideos,
+azúcar, yerba, leche, pan lactal, harina, papel higiénico, jabón en
+polvo). Cálculo puro con TDD (`calcularCostoCanasta`, 5 tests en
+`server/canasta.test.js`), expuesto en `GET /api/canasta` y renderizado en
+`public/canasta.html` (URL pública nueva, sin login ni búsqueda, linkeada
+desde la home) - fuente y fecha de actualización siempre visibles arriba,
+tabla de costo total por cadena/fecha con scroll horizontal en mobile.
+Probado en vivo con Playwright a 375px: 3 filas (una por fecha
+sincronizada), 10 productos listados, 0 errores de consola.
+
+Limitación conocida y documentada: SEPA reporta por SKU exacto (marca +
+presentación puntual), no por "tipo de producto", así que ninguna cadena
+tiene necesariamente el mismo ítem que otra - la cobertura por día varía
+(se muestra "X/10" cuando no son los 10). Con 3 días de histórico
+acumulados, la "evolución" todavía es corta - se va a volver más útil con
+el tiempo a medida que el sync diario siga corriendo (ver Fase 5).
+
 ---
 
 ## Fase 12 — Calidad y mantenimiento
@@ -431,6 +505,136 @@ Tareas:
 
 **Listo cuando:** romper a propósito el formato del CSV de prueba hace
 fallar un test, no la producción.
+
+**Estado (2026-09-11): cumplido, las 3 tareas.**
+1. `sync.js` se refactorizó mínimamente para ser testeable: `parseCsvTexto`
+   (el parseo en sí, separado de la lectura del zip) y las funciones puras
+   de matching (`pickColumn`, `bandCoincideConCadena`, `matchTrackedSucursal`,
+   `fechaDelDataset`) ahora se exportan. Se guardó `main()` detrás de
+   `if (require.main === module)` para que un `require('./sync')` desde
+   tests no dispare un sync real contra la red - esto ya había causado un
+   problema real esta sesión (ver nota en Fase 7) antes de este fix.
+   `server/sync.test.js` (14 tests) usa fixtures de texto fijo con los
+   nombres de columna reales de SEPA, no un zip descargado. Validando el
+   parser contra estos fixtures apareció un bug real: al menos un comercio
+   termina el CSV con una línea suelta "Última actualización: ..." que
+   `relax_column_count` dejaba pasar como una fila de datos corrupta -
+   ahora se filtra antes de parsear.
+2. Ya existía: `sync.js` manda un aviso a `SYNC_WEBHOOK_URL` (Discord) si
+   algún tipo falla o si alguna sucursal trackeada da 0 filas ese día - no
+   hizo falta agregar nada.
+3. `server/index.js`: 400 en `/api/historico` y `POST /api/changuito`
+   cuando faltan parámetros requeridos (antes devolvían 200 con `[]`/
+   totales vacíos, indistinguible de "no hay resultados"), 404 en JSON
+   para cualquier `/api/*` no matcheado (antes devolvía la página HTML de
+   error default de Express), y un manejador de errores global que
+   devuelve `{error: ...}` en vez de HTML. Probado en vivo: los 4 casos
+   devuelven el código y body esperado, y los endpoints existentes siguen
+   funcionando igual.
+
+---
+
+## Fase 13 — Multi-usuario para seguidos y alertas
+
+Hoy `seguidos` es una tabla global de un solo mailbox (ver comentario en
+`server/db.js`: "app de un solo usuario, sin cuentas"). Mientras la app la
+use solo Gustavo, está bien. Pero el objetivo del proyecto (ver README) es
+que la usen los vecinos de Viedma en general - si dos personas distintas
+siguen productos desde sus celulares, hoy comparten la misma lista y las
+alertas de la Fase 10 le llegarían a un único mail, mezclando lo que cada
+uno quiere seguir. Esto hay que resolverlo ANTES de invitar a otros vecinos
+a usar la app de verdad, no después.
+
+Tareas:
+1. Elegir el modelo más simple que alcance: cuentas reales (mail+contraseña
+   o magic link) vs. un "token" anónimo por dispositivo (sin registro, se
+   guarda en `localStorage` como ya se hace con el changuito) que identifica
+   los `seguidos` de ese navegador sin pedir datos personales.
+2. Agregar la columna de "dueño" a `seguidos` (`usuario_id` o `token`) y
+   migrar los seguidos existentes de Gustavo a su propio registro.
+3. `check-alertas.js` tiene que agrupar por dueño y mandar un mail por
+   persona (o degradar con gracia si esa persona no cargó su propio mail
+   de contacto).
+4. Endpoints de `/api/seguidos` tienen que filtrar/escribir solo los del
+   dueño que hace la request (cookie de sesión o el token del punto 1).
+
+**Listo cuando:** dos navegadores distintos (o dos perfiles) pueden seguir
+productos diferentes sin pisarse entre sí, y cada uno recibe alertas solo
+de lo suyo.
+
+---
+
+## Fase 14 — PWA: instalable en el celular
+
+Hoy la app funciona en el celular solo como una pestaña más del navegador
+(ver sesión del 2026-09-11: acceso por IP de LAN). Convertirla en PWA
+(Progressive Web App) la hace instalable como ícono en la pantalla de
+inicio, con mejor comportamiento offline y sin la barra de navegador -
+más cerca de la experiencia de una app nativa para los vecinos que la usen
+parados en el supermercado.
+
+Tareas:
+1. Agregar `manifest.json` (nombre, ícono, `theme_color`, `display:
+   standalone`) y linkearlo desde `index.html`/`canasta.html`.
+2. Íconos en varios tamaños (192x192, 512x512 mínimo) - definir una
+   identidad visual simple (el 🛒 que ya usa el header sirve de partida).
+3. Service worker básico: cachear el shell de la app (HTML/CSS/JS) para
+   que abra rápido incluso con señal mala en el supermercado, sin
+   necesariamente cachear los datos de precios (esos sí tienen que ser
+   siempre frescos).
+4. Probar el flujo real de "Agregar a pantalla de inicio" en Chrome
+   Android (no alcanza con probarlo en desktop - el comportamiento de
+   instalación es específico de mobile).
+
+**Listo cuando:** Chrome Android ofrece instalar la app, y una vez
+instalada abre a pantalla completa sin la barra de direcciones.
+
+---
+
+## Fase 15 — Notificaciones por Telegram (alternativa a mail)
+
+La Fase 10 mandaba las alertas por mail (nodemailer ya estaba instalado -
+ver esa fase). Telegram es más inmediato para muchos usuarios (push
+instantáneo al celular, sin revisar la casilla de mail) y el bot API de
+Telegram es gratis y no depende de configurar SMTP.
+
+Tareas:
+1. Crear un bot de Telegram (vía @BotFather) y guardar el token en
+   variables de entorno (mismo patrón que `SMTP_*` - nunca hardcodeado).
+2. Cada usuario (ver Fase 13) vincula su chat de Telegram una sola vez
+   (ej. mandándole `/start` al bot, que devuelve un código para pegar en
+   la app).
+3. `server/alertas.js` ya separa la detección de bajas del envío
+   (`enviarAlertaBajas` recibe el transporter inyectado) - agregar un
+   segundo "canal" de envío por Telegram con la misma pinta, y dejar
+   elegir mail, Telegram, o ambos.
+4. Degradación con gracia: si falta el token del bot o el usuario no
+   vinculó Telegram, esa vía simplemente no se usa (no rompe el mail).
+
+**Listo cuando:** una baja de precio real dispara un mensaje de Telegram
+de prueba, sin tocar el flujo de mail existente.
+
+---
+
+## Fase 16 — Observabilidad: saber si la app se usa de verdad
+
+Todo lo construido hasta la Fase 12 asume que la app funciona bien
+técnicamente, pero no hay forma de saber si los vecinos la usan, qué
+buscan, o si el "changuito ideal"/canasta pública generan tráfico real -
+sin esto, es difícil priorizar qué mejorar después.
+
+Tareas:
+1. Métricas mínimas y anónimas (sin trackear a la persona): cantidad de
+   búsquedas por día, términos más buscados, uso de changuito/seguidos/
+   canasta pública. Guardar agregado en una tabla propia, no logs sueltos.
+2. Un panel simple (puede ser parte del mismo `/api/estado` ampliado, o
+   una vista aparte) para que Gustavo vea esto sin entrar a la DB a mano.
+3. Alertas de infraestructura básicas: si el server desplegado (Fase 5) se
+   cae o el scheduler deja de correr el sync varios días seguidos, avisar
+   (reusar el mecanismo de `SYNC_WEBHOOK_URL` que ya existe).
+
+**Listo cuando:** existe una forma de responder "¿cuánta gente usó la app
+esta semana y qué buscó más?" sin tener que abrir `precios.db` a mano.
 
 ---
 

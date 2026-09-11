@@ -1,15 +1,21 @@
-name: Sync diario de precios SEPA
+# NOTA (2026-09-11): este workflow queda deshabilitado (`if: false` en el
+# job) desde que `precios.db` se sacó del repo (crecía sin límite - ver
+# ROADMAP Fase 0/4). Sin la DB commiteada, un runner de GitHub Actions
+# arranca cada vez con una base vacía: el sync funcionaría igual para
+# `precios`, pero `seguidos` (productos que el usuario sigue desde la app)
+# se perdería en cada corrida, rompiendo las alertas de precio (Fase 10).
+# El sync diario real ahora corre DENTRO del proceso desplegado en Fly.io
+# (server/scheduler.js, contra el volumen persistente - ver Fase 5), que sí
+# mantiene `seguidos` entre corridas. Se deja este archivo como referencia /
+# por si en el futuro se prefiere volver a un modelo basado en Actions.
+name: Sync diario de precios SEPA (deshabilitado - ver nota arriba)
 
 on:
-  schedule:
-    # 08:00 en Viedma (UTC-3) ~ 11:00 UTC. SEPA suele publicar el dataset
-    # del día de tanto en tanto durante la mañana, así que corre un rato
-    # después de la apertura de los comercios.
-    - cron: '0 11 * * *'
-  workflow_dispatch: {} # permite disparar el sync manualmente desde GitHub
+  workflow_dispatch: {} # solo manual, no hay cron activo
 
 jobs:
   sync:
+    if: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,15 +30,14 @@ jobs:
       - name: Correr sync
         run: npm run sync
         env:
-          # Opcional: URL de webhook (ej. Discord) para avisar si falla un
-          # tipo o si alguna sucursal trackeada da 0 filas. Configurar como
-          # secret del repo (Settings > Secrets > Actions) si se quiere usar.
           SYNC_WEBHOOK_URL: ${{ secrets.SYNC_WEBHOOK_URL }}
 
-      - name: Commitear precios.db si cambió
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add precios.db
-          git diff --cached --quiet || git commit -m "sync: precios del $(date -u +%F)"
-          git push
+      - name: Chequear alertas de precio
+        run: npm run check-alertas
+        env:
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          ALERTA_EMAIL_TO: ${{ secrets.ALERTA_EMAIL_TO }}

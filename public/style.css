@@ -438,6 +438,53 @@ main { max-width: 700px; margin: 0 auto; }
   gap: 0.5rem;
 }
 
+.changuito-dividido {
+  background: #eafaf0;
+  border: 2px solid var(--verde);
+  border-radius: 10px;
+  padding: 0.7rem 0.8rem;
+  margin-bottom: 0.7rem;
+}
+
+.changuito-dividido-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.changuito-ahorro-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #fff;
+  background: var(--verde);
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+}
+
+.changuito-dividido-disp { font-size: 0.75rem; color: var(--muted); margin-top: 0.2rem; }
+.changuito-dividido-monto { font-size: 1.15rem; font-weight: 700; color: var(--verde); margin-top: 0.2rem; }
+
+.changuito-dividido-detalle {
+  margin-top: 0.5rem;
+  font-size: 0.8rem;
+}
+
+.changuito-dividido-detalle summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.changuito-detalle-fila {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.3rem 0;
+  border-top: 1px dashed #cfe8d8;
+}
+
 .changuito-total-fila {
   display: flex;
   align-items: center;
@@ -493,3 +540,43 @@ main { max-width: 700px; margin: 0 auto; }
 .spark-dot {
   fill: var(--verde);
 }
+
+.canasta-main { max-width: 700px; margin: 0 auto; }
+
+.canasta-productos, .canasta-tabla-section { margin-bottom: 1.5rem; }
+.canasta-productos h2, .canasta-tabla-section h2 { font-size: 1.05rem; }
+
+.lista-canasta {
+  columns: 2;
+  padding-left: 1.2rem;
+  margin: 0.5rem 0;
+  font-size: 0.9rem;
+}
+
+.tabla-scroll { overflow-x: auto; }
+
+.tabla-canasta {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.tabla-canasta th, .tabla-canasta td {
+  padding: 0.5rem 0.7rem;
+  border-bottom: 1px solid #eee;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.tabla-canasta th { color: var(--muted); font-weight: 600; }
+.celda-vacia { color: var(--muted); }
+.cobertura { font-size: 0.72rem; color: var(--muted); }
+
+.canasta-nota {
+  font-size: 0.8rem;
+  color: var(--muted);
+  border-top: 1px solid #eee;
+  padding-top: 1rem;
+}
+
+.canasta-nota a { color: var(--verde); }

@@ -1,6 +1,8 @@
 const express = require('express');
 const path = require('path');
 const db = require('./db');
+const { calcularChanguito } = require('./changuito');
+const { CANASTA, calcularCostoCanasta } = require('./canasta');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -128,7 +130,7 @@ app.get('/api/ofertas', (req, res) => {
 app.get('/api/historico', (req, res) => {
   const productoId = (req.query.producto_id || '').trim();
   const direccion = (req.query.direccion || '').trim();
-  if (!productoId || !direccion) return res.json([]);
+  if (!productoId || !direccion) return res.status(400).json({ error: 'Faltan los parámetros producto_id y/o direccion' });
 
   const rows = db
     .prepare(
@@ -141,13 +143,15 @@ app.get('/api/historico', (req, res) => {
   res.json(rows);
 });
 
-// POST /api/changuito {producto_ids: [...]} -> "changuito ideal": total de esa
-// lista de productos en cada sucursal (no por cadena - dentro de la misma
-// cadena distintas sucursales pueden tener precios distintos, y el usuario
-// compra todo en un solo local), ordenado del más barato al más caro.
+// POST /api/changuito {producto_ids: [...]} -> "changuito ideal" (Fase 9):
+// devuelve tanto el total de comprar todo en una sola sucursal (ordenado del
+// más barato al más caro, para el que prefiere comodidad) como el total de
+// "dividido" (comprar cada producto donde esté más barato) con el ahorro
+// estimado de partir la compra. El cálculo en sí vive en changuito.js, sin
+// tocar la DB, para poder testearlo con datos fijos.
 app.post('/api/changuito', (req, res) => {
   const ids = Array.isArray(req.body.producto_ids) ? [...new Set(req.body.producto_ids.filter(Boolean))] : [];
-  if (!ids.length) return res.json({ totales: [] });
+  if (!ids.length) return res.status(400).json({ error: 'Falta producto_ids (array no vacío) en el body' });
 
   const placeholders = ids.map(() => '?').join(',');
   const rows = db
@@ -158,31 +162,7 @@ app.post('/api/changuito', (req, res) => {
     )
     .all(...ids);
 
-  const porSucursal = {};
-  for (const r of rows) {
-    const key = `${r.cadena}|${r.direccion}`;
-    if (!porSucursal[key]) porSucursal[key] = { cadena: r.cadena, direccion: r.direccion, precios: {} };
-    const mejor = [r.precio_lista, r.precio_promo1, r.precio_promo2].filter(Boolean).sort((a, b) => a - b)[0];
-    const actual = porSucursal[key].precios[r.producto_id];
-    if (actual === undefined || mejor < actual) porSucursal[key].precios[r.producto_id] = mejor;
-  }
-
-  const totales = Object.values(porSucursal)
-    .map((s) => {
-      const encontrados = Object.keys(s.precios);
-      const total = encontrados.reduce((sum, id) => sum + s.precios[id], 0);
-      return {
-        cadena: s.cadena,
-        direccion: s.direccion,
-        total,
-        disponibles: encontrados.length,
-        de: ids.length,
-        faltantes: ids.filter((id) => s.precios[id] === undefined),
-      };
-    })
-    .sort((a, b) => b.disponibles - a.disponibles || a.total - b.total);
-
-  res.json({ totales });
+  res.json(calcularChanguito(rows, ids));
 });
 
 // GET /api/seguidos -> productos que el usuario quiere que le avisen si bajan.
@@ -211,10 +191,54 @@ app.delete('/api/seguidos/:id', (req, res) => {
   res.json({ ok: true });
 });
 
+// GET /api/canasta -> "canasta básica" de Viedma (Fase 11): evolución del
+// costo de 10 productos representativos en cada cadena a lo largo del
+// tiempo, pensado para uso ciudadano/municipal - ver server/canasta.js
+// para cómo se eligieron los productos.
+app.get('/api/canasta', (req, res) => {
+  const ids = CANASTA.map((p) => p.producto_id);
+  const placeholders = ids.map(() => '?').join(',');
+  const rows = db
+    .prepare(`SELECT fecha, cadena, producto_id, precio_lista, precio_promo1, precio_promo2 FROM precios WHERE producto_id IN (${placeholders})`)
+    .all(...ids);
+
+  const estado = db.prepare('SELECT MAX(fecha) as fecha FROM precios').get();
+
+  res.json({
+    canasta: CANASTA,
+    serie: calcularCostoCanasta(rows, ids),
+    fuente: 'SEPA (Sistema Electrónico de Publicidad de Precios Argentinos) - Gobierno Nacional',
+    actualizado: estado.fecha,
+  });
+});
+
 // GET /api/estado -> última fecha sincronizada, útil para mostrar "actualizado al..."
 app.get('/api/estado', (req, res) => {
   const row = db.prepare('SELECT MAX(fecha) as fecha, COUNT(*) as total FROM precios').get();
   res.json(row);
 });
 
+// Rutas /api/* que no matchean ningún endpoint de arriba -> 404 en JSON
+// (si no, Express devuelve una página HTML de error, inconsistente con el
+// resto de la API).
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: 'Endpoint no encontrado' });
+});
+
+// Manejador de errores global: todas las rutas de arriba son síncronas
+// (better-sqlite3 no es async), así que Express 4 ya captura solo los
+// throws - esto evita que lleguen como página HTML de error en vez de JSON,
+// y loguea server-side para poder diagnosticarlos.
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  console.error('Error no manejado en la API:', err);
+  res.status(500).json({ error: 'Error interno del servidor' });
+});
+
 app.listen(PORT, () => console.log(`Servidor corriendo en http://localhost:${PORT}`));
+
+// Solo en el server desplegado (ver fly.toml) - en desarrollo local no
+// queremos que arrancar el server dispare un sync completo sin pedirlo.
+if (process.env.ENABLE_SCHEDULER === 'true') {
+  require('./scheduler').iniciar();
+}
