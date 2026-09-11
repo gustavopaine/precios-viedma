@@ -15,8 +15,21 @@ function detectarBajas(seguidos) {
       precio_nuevo: s.precio_actual,
       cadena: s.cadena,
       direccion: s.direccion,
+      dispositivo_token: s.dispositivo_token,
       bajaPct: ((s.ultimo_precio - s.precio_actual) / s.ultimo_precio) * 100,
     }));
+}
+
+// Fase 13: cada dispositivo (persona) sigue sus propios productos - agrupa
+// las bajas detectadas para mandar un mail por dispositivo, no uno global
+// que mezcle lo que sigue cada quien.
+function agruparBajasPorDispositivo(bajas) {
+  const grupos = {};
+  for (const b of bajas) {
+    if (!grupos[b.dispositivo_token]) grupos[b.dispositivo_token] = [];
+    grupos[b.dispositivo_token].push(b);
+  }
+  return grupos;
 }
 
 function formatearCuerpo(bajas) {
@@ -39,4 +52,13 @@ async function enviarAlertaBajas(transporter, { from, to }, bajas) {
   return { enviado: true };
 }
 
-module.exports = { detectarBajas, formatearCuerpo, enviarAlertaBajas };
+// Fase 15: mismo patrón que enviarAlertaBajas - `enviarMensaje(chatId,
+// texto)` se inyecta (en check-alertas.js llama a la API de Telegram de
+// verdad) para poder testear la composición del mensaje sin un bot real.
+async function enviarAlertaTelegram(enviarMensaje, chatId, bajas) {
+  if (!bajas.length) return { enviado: false };
+  await enviarMensaje(chatId, formatearCuerpo(bajas));
+  return { enviado: true };
+}
+
+module.exports = { detectarBajas, agruparBajasPorDispositivo, formatearCuerpo, enviarAlertaBajas, enviarAlertaTelegram };
