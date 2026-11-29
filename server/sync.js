@@ -1,43 +1,46 @@
 // Descarga el recurso más reciente (zip de zips, uno por comercio) publicado
 // por SEPA (minorista y mayorista), filtra las sucursales de Viedma definidas
-// en config.js, y guarda/actualiza los precios en SQLite.
-//
-// Estructura real confirmada corriendo el sync contra datos en vivo (NO es un
-// CSV plano como se asumió originalmente):
+// en config.js y guarda los precios en SQLite.
 //
 //   sepa_<dia>.zip
 //   └── <fecha>/
-//       └── sepa_N_comercio-sepa-<id>_...zip   (uno por comercio, ~18-20 por día)
+//       └── sepa_N_comercio-sepa-<id>_...zip   (uno por comercio)
 //           ├── comercio.csv     -> id_comercio, comercio_bandera_nombre, ...
 //           ├── sucursales.csv   -> id_sucursal, sucursales_calle, sucursales_numero,
 //           │                       sucursales_localidad, sucursales_provincia, ...
-//           └── productos.csv    -> id_sucursal, id_producto, productos_descripcion,
-//                                    productos_precio_lista, ...
+//           └── productos.csv    -> id_sucursal, id_producto, productos_descripcion, ...
 //
-// Los 3 CSV de un comercio se unen por id_sucursal (productos <-> sucursales).
-// La "bandera" (nombre de cadena) vive en comercio.csv, no en cada fila de
-// producto - por eso primero se filtra por comercio antes de mirar productos.
-//
-// OJO: sucursales_provincia es un código ISO 3166-2:AR (ej "AR-R" = Río Negro),
-// no el nombre de la provincia. Si SEPA cambia el formato de nuevo, correr con
-// logs y revisar el warning de "Columnas detectadas".
-
+// Cambios importantes respecto de la versión anterior:
+//  - STREAMING: el zip exterior se baja a disco y cada productos.csv se lee
+//    como stream filtrando por sucursal al vuelo. Antes se cargaba el zip
+//    entero + el CSV nacional completo de cada cadena en memoria (OOM con
+//    la VM de 256 MB de Fly.io).
+//  - Matching de sucursal más estricto: antes alcanzaba con estar en Río
+//    Negro y compartir el primer nombre de calle, así que una sucursal de
+//    otra ciudad con la misma calle podía pisar los precios de Viedma.
+//  - Guarda unidad de presentación, precio por unidad de referencia y
+//    leyendas de promo (SEPA ya los mandaba, se tiraban).
+//  - Filas sin id_producto se descartan (con UNIQUE + NULL se duplicaban en
+//    cada re-corrida).
+//  - Uso: `npm run sync` | `node server/sync.js --archivo sepa.zip --tipo minorista`
+require('dotenv').config();
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { pipeline } = require('stream/promises');
 const fetch = require('node-fetch');
-const AdmZip = require('adm-zip');
+const yauzl = require('yauzl');
 const { parse } = require('csv-parse/sync');
+const { parse: parseStream } = require('csv-parse');
 const db = require('./db');
 const config = require('./config');
 const { clasificarRubro } = require('./rubro');
+const { normalizarTexto, fechaHoyUTC } = require('./precio');
 
-// Webhook opcional (ej. Discord) para detectar en producción cuando una
-// cadena deja de reportar o cambia el formato del dataset, sin tener que
-// revisar el log del cron/Action a mano cada día. Sin SYNC_WEBHOOK_URL
-// configurada, esto no hace nada - no es un requisito para correr el sync.
 const webhookUrl = process.env.SYNC_WEBHOOK_URL;
-const avisos = []; // mensajes importantes acumulados durante la corrida
+const avisos = [];
 
-// Nombres de columnas reales por archivo, verificados contra datos en vivo de
-// SEPA (Anexo II Res. 448-E/2016). Poné acá alias si tu CSV usa otros.
+// Nombres de columnas reales por archivo (Anexo II Res. 448-E/2016).
 const COLUMNS = {
   comercio: {
     bandera: ['comercio_bandera_nombre'],
@@ -59,6 +62,15 @@ const COLUMNS = {
     precioPromo1: ['productos_precio_unitario_promo1'],
     precioPromo2: ['productos_precio_unitario_promo2'],
   },
+  // Opcionales: si faltan no se avisa como drift, simplemente quedan null.
+  productoOpcional: {
+    unidadPresentacion: ['productos_unidad_medida_presentacion'],
+    precioReferencia: ['productos_precio_referencia'],
+    cantidadReferencia: ['productos_cantidad_referencia'],
+    unidadReferencia: ['productos_unidad_medida_referencia'],
+    leyendaPromo1: ['productos_leyenda_promo1'],
+    leyendaPromo2: ['productos_leyenda_promo2'],
+  },
 };
 
 function pickColumn(row, aliases) {
@@ -68,123 +80,169 @@ function pickColumn(row, aliases) {
   return null;
 }
 
-// El parseo sincrónico de un productos.csv grande (decenas de miles de filas)
-// bloquea el event loop el tiempo suficiente como para que una conexión
-// keep-alive a datos.produccion.gob.ar se corte del lado del servidor antes
-// del próximo fetch (visto en vivo: "write ECONNABORTED" justo después de
-// procesar minorista, dos veces seguidas). agent: false evita reusar una
-// conexión potencialmente rota; el reintento cubre la falla en sí.
+// "1.234,56" / "1234.56" / "" -> número o null.
+function parsePrecio(v) {
+  if (v == null) return null;
+  let s = String(v).trim();
+  if (!s) return null;
+  if (s.includes(',') && s.includes('.')) s = s.replace(/\./g, '').replace(',', '.');
+  else if (s.includes(',')) s = s.replace(',', '.');
+  const n = parseFloat(s);
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+}
+
+function textoONull(v) {
+  const s = v == null ? '' : String(v).trim();
+  return s ? s : null;
+}
+
 async function fetchConReintento(url, intentos = 3) {
   for (let i = 1; i <= intentos; i++) {
     try {
-      return await fetch(url, { agent: false });
+      const res = await fetch(url, { agent: false, timeout: 120_000, headers: { 'User-Agent': 'precios-viedma/1.0 (+https://github.com)' } });
+      if (res.status >= 500 && i < intentos) throw new Error(`HTTP ${res.status}`);
+      return res;
     } catch (err) {
       if (i === intentos) throw err;
       console.warn(`  (reintento ${i}/${intentos - 1} tras error de red: ${err.message})`);
-      await new Promise((r) => setTimeout(r, 2000 * i));
+      await new Promise((r) => setTimeout(r, 3000 * i));
     }
   }
 }
 
-// SEPA publica 7 recursos ZIP fijos por dataset (uno por nombre de día de la
-// semana - "Lunes", "Martes", etc.) que se SOBREESCRIBEN a diario in-place,
-// no recursos nuevos por día. Por eso `created` (fecha de alta del recurso
-// en CKAN, de cuando se creó el dataset por primera vez) NO sirve para saber
-// cuál es el más reciente - hay que ordenar por `last_modified` (cuándo se
-// subió el contenido actual). Confirmado en vivo: ordenar por `created`
-// devolvía un zip de hasta 5 días de atraso (ej. "Sábado" en vez de
-// "Jueves", el día real más reciente).
+// SEPA reutiliza 7 recursos (uno por día de la semana) que se sobreescriben
+// in-place: hay que ordenar por `last_modified`, no por `created`.
 async function getLatestResourceUrl(ckanPackageUrl) {
   const res = await fetchConReintento(ckanPackageUrl);
   if (!res.ok) throw new Error(`No pude consultar CKAN: ${res.status}`);
   const json = await res.json();
-  const resources = json.result.resources
-    .filter((r) => r.format && r.format.toLowerCase().includes('zip'))
+  return elegirRecursoMasReciente(json?.result?.resources || []);
+}
+
+function elegirRecursoMasReciente(resources) {
+  const zips = resources
+    .filter((r) => (r.format && r.format.toLowerCase().includes('zip')) || /\.zip($|\?)/i.test(r.url || ''))
     .sort((a, b) => new Date(b.last_modified || b.created) - new Date(a.last_modified || a.created));
-  if (!resources.length) throw new Error('No se encontraron recursos ZIP en el dataset');
-  return resources[0].url;
+  if (!zips.length) throw new Error('No se encontraron recursos ZIP en el dataset');
+  return zips[0].url;
 }
 
-async function downloadOuterZip(zipUrl) {
-  const res = await fetchConReintento(zipUrl);
+async function descargarAArchivo(url, destino) {
+  const res = await fetchConReintento(url);
   if (!res.ok) throw new Error(`No pude descargar el zip: ${res.status}`);
-  const buffer = await res.buffer();
-  return new AdmZip(buffer);
+  await pipeline(res.body, fs.createWriteStream(destino));
+  return fs.statSync(destino).size;
 }
 
-// Separado de parseCsvEntry (que depende de AdmZip) para poder testear el
-// parseo en sí contra fixtures de texto fijas, sin necesitar un zip real -
-// ver server/sync.test.js.
-function parseCsvTexto(textoCrudo) {
-  const text = textoCrudo.replace(/^﻿/, ''); // BOM UTF-8 (algunos comercios lo traen, otros no)
-  if (!text.trim()) return [];
+// ---- Helpers de yauzl (zip con acceso aleatorio, sin cargar todo) ----
+function abrirZip(ruta) {
+  return new Promise((resolve, reject) =>
+    yauzl.open(ruta, { lazyEntries: true, autoClose: false }, (err, zip) => (err ? reject(err) : resolve(zip)))
+  );
+}
 
-  // Al menos un comercio (confirmado en vivo: id_comercio 68) termina el CSV
-  // con una línea suelta "Última actualización: <fecha>" en vez de un CSV
-  // limpio - sin sacarla, relax_column_count la deja pasar como una fila de
-  // datos corrupta (un solo campo poblado, el resto vacíos) que sobrevive
-  // el parseo aunque no sea una fila real.
+function listarEntradas(zip) {
+  return new Promise((resolve, reject) => {
+    const entradas = [];
+    zip.on('entry', (e) => {
+      entradas.push(e);
+      zip.readEntry();
+    });
+    zip.once('end', () => resolve(entradas));
+    zip.once('error', reject);
+    zip.readEntry();
+  });
+}
+
+function streamDeEntrada(zip, entry) {
+  return new Promise((resolve, reject) => zip.openReadStream(entry, (err, s) => (err ? reject(err) : resolve(s))));
+}
+
+async function leerEntradaTexto(zip, entry) {
+  const s = await streamDeEntrada(zip, entry);
+  const partes = [];
+  for await (const chunk of s) partes.push(chunk);
+  return Buffer.concat(partes).toString('utf8');
+}
+
+function buscarEntrada(entradas, nombre) {
+  return entradas.find((e) => e.fileName.toLowerCase().endsWith(nombre));
+}
+
+// ---- Parseo ----
+function parseCsvTexto(textoCrudo) {
+  const text = textoCrudo.replace(/^﻿/, '');
+  if (!text.trim()) return [];
+  // Algunos comercios terminan el CSV con "Última actualización: <fecha>".
   const sinFooter = text
     .split(/\r?\n/)
     .filter((linea) => !linea.trim().startsWith('Última actualización'))
     .join('\n');
-
-  // relax_column_count: los CSV reales de SEPA traen líneas finales casi
-  // vacías (un solo espacio, no un salto de línea limpio) que no matchean el
-  // conteo de columnas del header y por default tiran "Invalid Record Length".
-  // quote: null: son campos de texto libre (ej. nombres de producto) que a
-  // veces traen una comilla suelta (" pulgadas", medidas, etc.) sin ningún
-  // escapeo CSV real - con quoting activado csv-parse la interpreta como
-  // delimitador y tira "Invalid Opening Quote". El archivo separa por "|", no
-  // depende de comillas para nada, así que se las trata como texto literal.
+  // relax_column_count: líneas finales casi vacías. quote: null: comillas
+  // sueltas en nombres de producto ("pulgadas") sin escapeo real.
   return parse(sinFooter, { columns: true, skip_empty_lines: true, trim: true, delimiter: '|', relax_column_count: true, quote: null });
 }
 
-// Algunos comercios traen el CSV con BOM UTF-8 y otros no (inconsistente en
-// datos reales) - se lo saca a mano en vez de confiar en detección automática.
-function parseCsvEntry(zip, fileName) {
-  const entry = zip.getEntries().find((e) => e.entryName.toLowerCase().endsWith(fileName));
-  if (!entry) return null;
-  return parseCsvTexto(entry.getData().toString('utf8'));
+function crearParserStream() {
+  return parseStream({
+    columns: true,
+    skip_empty_lines: true,
+    trim: true,
+    delimiter: '|',
+    relax_column_count: true,
+    quote: null,
+    bom: true,
+  });
 }
 
 function bandCoincideConCadena(bandera, cadenaBandera) {
-  return bandera.toUpperCase().includes(cadenaBandera.toUpperCase());
+  return normalizarTexto(bandera).includes(normalizarTexto(cadenaBandera));
 }
 
-// La fecha real del dataset viene en el nombre de la carpeta raíz del zip
-// (ej "2026-09-08/..."), no necesariamente coincide con el día local en que
-// corre el sync (cron nocturno, huso horario, reintento al día siguiente).
+// La fecha real del dataset viene en el nombre de la carpeta raíz del zip.
+// Acepta un objeto tipo AdmZip ({getEntries}) o un array de nombres.
 function fechaDelDataset(outer) {
-  for (const e of outer.getEntries()) {
-    const m = e.entryName.match(/^(\d{4}-\d{2}-\d{2})\//);
+  const nombres = Array.isArray(outer) ? outer : outer.getEntries().map((e) => e.entryName ?? e.fileName);
+  for (const n of nombres) {
+    const m = String(n).match(/^(\d{4}-\d{2}-\d{2})\//);
     if (m) return m[1];
   }
-  return new Date().toISOString().slice(0, 10); // fallback si SEPA cambia el naming
+  return fechaHoyUTC();
 }
 
 function sucursalDireccion(row) {
   const calle = pickColumn(row, COLUMNS.sucursal.calle) || '';
   const numero = pickColumn(row, COLUMNS.sucursal.numero) || '';
-  return `${calle} ${numero}`.trim().toUpperCase();
+  return normalizarTexto(`${calle} ${numero}`);
+}
+
+function primeraPalabra(direccion) {
+  return normalizarTexto(direccion).split(' ')[0] || '';
 }
 
 // Matchea una fila de sucursales.csv contra las sucursales trackeadas de UNA
-// cadena puntual (la bandera ya se filtró un nivel arriba, a nivel comercio).
+// cadena. Si SEPA trae localidad, TIENE que ser Viedma (antes alcanzaba con
+// la provincia: cualquier "Rivadavia" de Río Negro matcheaba). La provincia
+// solo se usa como respaldo cuando la localidad viene vacía.
 function matchTrackedSucursal(row, sucursalesDeCadena) {
-  const provincia = (pickColumn(row, COLUMNS.sucursal.provincia) || '').toUpperCase();
-  const localidad = (pickColumn(row, COLUMNS.sucursal.localidad) || '').toUpperCase();
-  if (!provincia.includes(config.provincia.toUpperCase()) && !localidad.includes(config.localidad)) {
+  const provincia = normalizarTexto(pickColumn(row, COLUMNS.sucursal.provincia));
+  const localidad = normalizarTexto(pickColumn(row, COLUMNS.sucursal.localidad));
+  const localidadesOk = (config.localidades || [config.localidad]).map(normalizarTexto);
+  if (localidad) {
+    if (!localidadesOk.some((l) => localidad.includes(l))) return null;
+  } else if (!provincia.includes(normalizarTexto(config.provincia))) {
     return null;
   }
   const direccion = sucursalDireccion(row);
-  return sucursalesDeCadena.find((s) => direccion.includes(s.direccion.split(' ')[0].toUpperCase()));
+  const candidatas = sucursalesDeCadena.filter((s) => direccion.includes(primeraPalabra(s.direccion)));
+  if (candidatas.length <= 1) return candidatas[0] || null;
+  // Desempate por número de calle si hay más de una candidata.
+  const numero = normalizarTexto(pickColumn(row, COLUMNS.sucursal.numero));
+  return candidatas.find((s) => numero && normalizarTexto(s.direccion).includes(numero)) || candidatas[0];
 }
 
-// Chequeo proactivo de drift de columnas (una vez por tipo, contra el primer
-// comercio matcheado con datos) - si SEPA renombra una columna, pickColumn()
-// devolvería null en silencio para cada fila sin esto.
 function verificarColumnas(tipo, columnasSucursal, columnasProducto) {
+  const faltantes = [];
   const checks = [
     ['sucursales.csv', COLUMNS.sucursal, columnasSucursal],
     ['productos.csv', COLUMNS.producto, columnasProducto],
@@ -192,200 +250,303 @@ function verificarColumnas(tipo, columnasSucursal, columnasProducto) {
   for (const [archivo, mapa, columnasReales] of checks) {
     for (const [campo, aliases] of Object.entries(mapa)) {
       if (!aliases.some((a) => columnasReales.includes(a))) {
-        console.warn(
-          `[${tipo}] ⚠️  Ningún alias de "${campo}" (${aliases.join(', ')}) matchea las columnas de ${archivo}. ` +
-            `Revisá COLUMNS en server/sync.js.`
-        );
+        const msg = `Ningún alias de "${campo}" (${aliases.join(', ')}) matchea las columnas de ${archivo}. Revisá COLUMNS en server/sync.js.`;
+        console.warn(`[${tipo}] ⚠️  ${msg}`);
+        faltantes.push(msg);
       }
     }
+  }
+  if (faltantes.length) avisos.push(`[${tipo}] Posible cambio de formato de SEPA: ${faltantes.join(' ')}`);
+  return faltantes;
+}
+
+function filaAPrecio(row, { fecha, sucursal, tipo }) {
+  const productoId = textoONull(pickColumn(row, COLUMNS.producto.productoId));
+  if (!productoId) return null;
+  const nombre = textoONull(pickColumn(row, COLUMNS.producto.productoNombre));
+  const marca = textoONull(pickColumn(row, COLUMNS.producto.productoMarca));
+  const op = COLUMNS.productoOpcional;
+  return {
+    fecha,
+    cadena: sucursal.cadena,
+    direccion: sucursal.direccion,
+    tipo,
+    producto_id: productoId,
+    producto_nombre: nombre,
+    producto_marca: marca,
+    presentacion: textoONull(pickColumn(row, COLUMNS.producto.presentacion)),
+    unidad_presentacion: textoONull(pickColumn(row, op.unidadPresentacion)),
+    precio_lista: parsePrecio(pickColumn(row, COLUMNS.producto.precioLista)),
+    precio_promo1: parsePrecio(pickColumn(row, COLUMNS.producto.precioPromo1)),
+    precio_promo2: parsePrecio(pickColumn(row, COLUMNS.producto.precioPromo2)),
+    precio_referencia: parsePrecio(pickColumn(row, op.precioReferencia)),
+    cantidad_referencia: parsePrecio(pickColumn(row, op.cantidadReferencia)),
+    unidad_referencia: textoONull(pickColumn(row, op.unidadReferencia)),
+    leyenda_promo1: textoONull(pickColumn(row, op.leyendaPromo1)),
+    leyenda_promo2: textoONull(pickColumn(row, op.leyendaPromo2)),
+    rubro: clasificarRubro(nombre, marca),
+    busqueda: normalizarTexto(`${nombre || ''} ${marca || ''}`),
+  };
+}
+
+const insertSql = `
+  INSERT INTO precios (fecha, cadena, direccion, tipo, producto_id, producto_nombre, producto_marca, presentacion, unidad_presentacion,
+    precio_lista, precio_promo1, precio_promo2, precio_referencia, cantidad_referencia, unidad_referencia, leyenda_promo1, leyenda_promo2, rubro, busqueda)
+  VALUES (@fecha, @cadena, @direccion, @tipo, @producto_id, @producto_nombre, @producto_marca, @presentacion, @unidad_presentacion,
+    @precio_lista, @precio_promo1, @precio_promo2, @precio_referencia, @cantidad_referencia, @unidad_referencia, @leyenda_promo1, @leyenda_promo2, @rubro, @busqueda)
+  ON CONFLICT(fecha, cadena, direccion, producto_id) DO UPDATE SET
+    producto_nombre=excluded.producto_nombre, producto_marca=excluded.producto_marca,
+    presentacion=excluded.presentacion, unidad_presentacion=excluded.unidad_presentacion,
+    precio_lista=excluded.precio_lista, precio_promo1=excluded.precio_promo1, precio_promo2=excluded.precio_promo2,
+    precio_referencia=excluded.precio_referencia, cantidad_referencia=excluded.cantidad_referencia, unidad_referencia=excluded.unidad_referencia,
+    leyenda_promo1=excluded.leyenda_promo1, leyenda_promo2=excluded.leyenda_promo2,
+    rubro=excluded.rubro, busqueda=excluded.busqueda
+`;
+
+// Procesa UN zip de comercio ya extraído a disco. Devuelve estadísticas.
+async function procesarComercio(rutaZip, ctx) {
+  const { tipo, fecha, sucursalesDeTipo, banderasTipo, insertarLote, estado } = ctx;
+  const zip = await abrirZip(rutaZip);
+  try {
+    const entradas = await listarEntradas(zip);
+    const eComercio = buscarEntrada(entradas, 'comercio.csv');
+    if (!eComercio) return;
+    const comercioRows = parseCsvTexto(await leerEntradaTexto(zip, eComercio));
+    if (!comercioRows.length) return;
+    const bandera = pickColumn(comercioRows[0], COLUMNS.comercio.bandera) || '';
+    const cadenaBandera = banderasTipo.find((b) => bandCoincideConCadena(bandera, b));
+    if (!cadenaBandera) return;
+
+    const sucursalesDeCadena = sucursalesDeTipo.filter((s) => s.bandera === cadenaBandera);
+    const eSuc = buscarEntrada(entradas, 'sucursales.csv');
+    const sucursalRows = eSuc ? parseCsvTexto(await leerEntradaTexto(zip, eSuc)) : [];
+
+    const matcheadas = new Map();
+    for (const row of sucursalRows) {
+      const s = matchTrackedSucursal(row, sucursalesDeCadena);
+      if (!s) continue;
+      const idSuc = String(pickColumn(row, COLUMNS.sucursal.idSucursal));
+      const yaAsignada = [...matcheadas.values()].includes(s);
+      if (yaAsignada) {
+        const msg = `Más de una sucursal de SEPA matchea "${s.cadena} - ${s.direccion}" (se usa la primera; revisá config.js).`;
+        console.warn(`[${tipo}] ⚠️  ${msg}`);
+        avisos.push(`[${tipo}] ${msg}`);
+        continue;
+      }
+      matcheadas.set(idSuc, s);
+      estado.encontradas.add(`${s.cadena}|${s.direccion}`);
+    }
+    if (!matcheadas.size) return;
+
+    const eProd = buscarEntrada(entradas, 'productos.csv');
+    if (!eProd) return;
+    if (!estado.columnasVerificadas && sucursalRows.length) {
+      // Se lee solo el header para verificar columnas.
+      estado.verificarHeader = (cols) => verificarColumnas(tipo, Object.keys(sucursalRows[0]), cols);
+    }
+
+    const stream = await streamDeEntrada(zip, eProd);
+    const parser = stream.pipe(crearParserStream());
+    let lote = [];
+    for await (const row of parser) {
+      if (estado.verificarHeader) {
+        estado.verificarHeader(Object.keys(row));
+        estado.verificarHeader = null;
+        estado.columnasVerificadas = true;
+      }
+      const sucursal = matcheadas.get(String(pickColumn(row, COLUMNS.producto.idSucursal)));
+      if (!sucursal) continue;
+      const fila = filaAPrecio(row, { fecha, sucursal, tipo });
+      if (!fila) {
+        estado.sinProductoId++;
+        continue;
+      }
+      if (fila.precio_lista == null) estado.sinPrecioLista++;
+      const key = `${sucursal.cadena}|${sucursal.direccion}`;
+      estado.filasPorSucursal.set(key, (estado.filasPorSucursal.get(key) || 0) + 1);
+      lote.push(fila);
+      if (lote.length >= 5000) {
+        insertarLote(lote);
+        lote = [];
+      }
+    }
+    if (lote.length) insertarLote(lote);
+  } finally {
+    zip.close();
   }
 }
 
-async function syncTipo(tipo) {
-  console.log(`\n[${tipo}] Buscando último recurso...`);
-  const zipUrl = await getLatestResourceUrl(config.ckan[tipo]);
-  console.log(`[${tipo}] Descargando ${zipUrl}`);
-  const outer = await downloadOuterZip(zipUrl);
-
+// Procesa un zip exterior de SEPA (ya en disco).
+async function procesarZipExterior(rutaZip, tipo, { tmpDir = os.tmpdir() } = {}) {
   const sucursalesDeTipo = config.sucursales.filter((s) => s.tipo === tipo);
   const banderasTipo = [...new Set(sucursalesDeTipo.map((s) => s.bandera))];
 
-  const comercioEntries = outer.getEntries().filter((e) => e.entryName.toLowerCase().endsWith('.zip'));
-  console.log(`[${tipo}] ${comercioEntries.length} comercios en el dump de hoy.`);
+  const outer = await abrirZip(rutaZip);
+  const estado = {
+    encontradas: new Set(),
+    filasPorSucursal: new Map(),
+    sinProductoId: 0,
+    sinPrecioLista: 0,
+    columnasVerificadas: false,
+    verificarHeader: null,
+    errores: 0,
+  };
+  let fecha;
+  try {
+    const entradas = await listarEntradas(outer);
+    fecha = fechaDelDataset(entradas.map((e) => e.fileName));
+    const comercios = entradas.filter((e) => e.fileName.toLowerCase().endsWith('.zip'));
+    console.log(`[${tipo}] ${comercios.length} comercios en el dump. Fecha del dataset: ${fecha}`);
 
-  const fecha = fechaDelDataset(outer);
-  console.log(`[${tipo}] Fecha del dataset: ${fecha}`);
-  const insert = db.prepare(`
-    INSERT INTO precios (fecha, cadena, direccion, tipo, producto_id, producto_nombre, producto_marca, presentacion, precio_lista, precio_promo1, precio_promo2, rubro)
-    VALUES (@fecha, @cadena, @direccion, @tipo, @producto_id, @producto_nombre, @producto_marca, @presentacion, @precio_lista, @precio_promo1, @precio_promo2, @rubro)
-    ON CONFLICT(fecha, cadena, direccion, producto_id) DO UPDATE SET
-      precio_lista=excluded.precio_lista,
-      precio_promo1=excluded.precio_promo1,
-      precio_promo2=excluded.precio_promo2,
-      rubro=excluded.rubro
-  `);
+    const insert = db.prepare(insertSql);
+    const insertarLote = db.transaction((filas) => {
+      for (const f of filas) insert.run(f);
+    });
+    const ctx = { tipo, fecha, sucursalesDeTipo, banderasTipo, insertarLote, estado };
 
-  let matched = 0;
-  let sinProductoId = 0;
-  let sinPrecioLista = 0;
-  let columnasVerificadas = false;
-  const sucursalesEncontradas = new Set(); // "cadena|direccion" que SÍ aparecieron en sucursales.csv
-  const filasPorSucursal = new Map(); // "cadena|direccion" -> cantidad de filas guardadas
-
-  for (const entry of comercioEntries) {
-    try {
-      const inner = new AdmZip(entry.getData());
-
-      const comercioRows = parseCsvEntry(inner, 'comercio.csv');
-      if (!comercioRows || !comercioRows.length) continue;
-      const bandera = pickColumn(comercioRows[0], COLUMNS.comercio.bandera) || '';
-      const cadenaBandera = banderasTipo.find((b) => bandCoincideConCadena(bandera, b));
-      if (!cadenaBandera) continue; // no es ninguna de las cadenas trackeadas
-
-      const sucursalesDeCadena = sucursalesDeTipo.filter((s) => s.bandera === cadenaBandera);
-      const sucursalRows = parseCsvEntry(inner, 'sucursales.csv') || [];
-      const productoRows = parseCsvEntry(inner, 'productos.csv') || [];
-
-      if (!columnasVerificadas && sucursalRows.length && productoRows.length) {
-        verificarColumnas(tipo, Object.keys(sucursalRows[0]), Object.keys(productoRows[0]));
-        columnasVerificadas = true;
+    for (const entry of comercios) {
+      const tmp = path.join(tmpDir, `sepa-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.zip`);
+      try {
+        await pipeline(await streamDeEntrada(outer, entry), fs.createWriteStream(tmp));
+        await procesarComercio(tmp, ctx);
+      } catch (err) {
+        estado.errores++;
+        console.warn(`[${tipo}] ⚠️  Comercio "${entry.fileName}" falló al procesar (se omite): ${err.message}`);
+      } finally {
+        fs.rmSync(tmp, { force: true });
       }
-
-      const sucursalesMatcheadas = new Map(); // id_sucursal (SEPA) -> config de sucursal trackeada
-      for (const row of sucursalRows) {
-        const s = matchTrackedSucursal(row, sucursalesDeCadena);
-        if (s) {
-          sucursalesMatcheadas.set(pickColumn(row, COLUMNS.sucursal.idSucursal), s);
-          sucursalesEncontradas.add(`${s.cadena}|${s.direccion}`);
-        }
-      }
-      if (!sucursalesMatcheadas.size) continue; // esta cadena reportó, pero ninguna sucursal es de Viedma
-
-      const tx = db.transaction((rows) => {
-        for (const row of rows) {
-          const idSucursal = pickColumn(row, COLUMNS.producto.idSucursal);
-          const sucursal = sucursalesMatcheadas.get(idSucursal);
-          if (!sucursal) continue;
-          matched++;
-          const key = `${sucursal.cadena}|${sucursal.direccion}`;
-          filasPorSucursal.set(key, (filasPorSucursal.get(key) || 0) + 1);
-          const productoId = pickColumn(row, COLUMNS.producto.productoId);
-          const precioLista = parseFloat(pickColumn(row, COLUMNS.producto.precioLista)) || null;
-          if (productoId == null) sinProductoId++;
-          if (precioLista == null) sinPrecioLista++;
-          const productoNombre = pickColumn(row, COLUMNS.producto.productoNombre);
-          const productoMarca = pickColumn(row, COLUMNS.producto.productoMarca);
-          insert.run({
-            fecha,
-            cadena: sucursal.cadena,
-            direccion: sucursal.direccion,
-            tipo,
-            producto_id: productoId,
-            producto_nombre: productoNombre,
-            producto_marca: productoMarca,
-            presentacion: pickColumn(row, COLUMNS.producto.presentacion),
-            precio_lista: precioLista,
-            precio_promo1: parseFloat(pickColumn(row, COLUMNS.producto.precioPromo1)) || null,
-            precio_promo2: parseFloat(pickColumn(row, COLUMNS.producto.precioPromo2)) || null,
-            rubro: clasificarRubro(productoNombre, productoMarca),
-          });
-        }
-      });
-      tx(productoRows);
-    } catch (err) {
-      // Un comercio con datos corruptos/inesperados no debe tirar abajo el
-      // resto del tipo - son ~18-20 comercios independientes por día.
-      console.warn(`[${tipo}] ⚠️  Comercio "${entry.entryName}" falló al procesar (se omite): ${err.message}`);
     }
+  } finally {
+    outer.close();
   }
 
-  console.log(`[${tipo}] Guardadas/actualizadas ${matched} filas de Viedma.`);
+  // Resumen + sync_log
+  const total = [...estado.filasPorSucursal.values()].reduce((a, b) => a + b, 0);
+  console.log(`[${tipo}] Guardadas/actualizadas ${total} filas de Viedma.`);
+  const upsertLog = db.prepare(
+    `INSERT INTO sync_log (fecha, cadena, direccion, filas, corrido_en) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(fecha, cadena, direccion) DO UPDATE SET filas = max(filas, excluded.filas), corrido_en = excluded.corrido_en`
+  );
+  const ahora = new Date().toISOString();
   for (const s of sucursalesDeTipo) {
     const key = `${s.cadena}|${s.direccion}`;
-    console.log(`[${tipo}]   - ${s.cadena} - ${s.direccion}: ${filasPorSucursal.get(key) || 0} filas`);
-  }
-  if (sinProductoId > 0) {
-    console.warn(`[${tipo}] ⚠️  ${sinProductoId} de ${matched} fila(s) sin producto_id - revisá COLUMNS.producto.productoId.`);
-  }
-  if (sinPrecioLista > 0) {
-    console.warn(`[${tipo}] ⚠️  ${sinPrecioLista} de ${matched} fila(s) sin precio_lista - revisá COLUMNS.producto.precioLista.`);
-  }
-  for (const s of sucursalesDeTipo) {
-    if (!sucursalesEncontradas.has(`${s.cadena}|${s.direccion}`)) {
-      const msg = `"${s.cadena} - ${s.direccion}" no apareció en el dump de hoy - revisá bandera/dirección en config.js.`;
+    const n = estado.filasPorSucursal.get(key) || 0;
+    upsertLog.run(fecha, s.cadena, s.direccion, n, ahora);
+    console.log(`[${tipo}]   - ${s.cadena} - ${s.direccion}: ${n} filas`);
+    if (!estado.encontradas.has(key)) {
+      const msg = `"${s.cadena} - ${s.direccion}" no apareció en el dump de ${fecha}.`;
       console.warn(`[${tipo}] ⚠️  ${msg}`);
-      avisos.push(`[${tipo}] ${msg}`);
+      if (!s.opcional) avisos.push(`[${tipo}] ${msg}`);
     }
   }
+  if (estado.sinProductoId) console.warn(`[${tipo}] ⚠️  ${estado.sinProductoId} fila(s) sin producto_id descartadas.`);
+  if (estado.sinPrecioLista) console.warn(`[${tipo}] ⚠️  ${estado.sinPrecioLista} fila(s) sin precio_lista.`);
+  return { fecha, total, filasPorSucursal: Object.fromEntries(estado.filasPorSucursal), errores: estado.errores };
+}
+
+async function syncTipo(tipo, { archivo = null } = {}) {
+  if (archivo) {
+    console.log(`\n[${tipo}] Procesando archivo local ${archivo}`);
+    return procesarZipExterior(archivo, tipo);
+  }
+  console.log(`\n[${tipo}] Buscando último recurso...`);
+  const zipUrl = await getLatestResourceUrl(config.ckan[tipo]);
+  const tmp = path.join(os.tmpdir(), `sepa-${tipo}-${Date.now()}.zip`);
+  try {
+    console.log(`[${tipo}] Descargando ${zipUrl}`);
+    const bytes = await descargarAArchivo(zipUrl, tmp);
+    console.log(`[${tipo}] Descargados ${(bytes / 1024 / 1024).toFixed(1)} MB`);
+    return await procesarZipExterior(tmp, tipo);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
+function aplicarRetencion() {
+  const dias = Number(process.env.RETENCION_DIAS) || 0;
+  if (!dias) return;
+  const limite = new Date(Date.now() - dias * 86400000).toISOString().slice(0, 10);
+  const { changes } = db.prepare('DELETE FROM precios WHERE fecha < ?').run(limite);
+  db.prepare('DELETE FROM sync_log WHERE fecha < ?').run(limite);
+  if (changes) console.log(`Retención: borradas ${changes} filas anteriores a ${limite}.`);
 }
 
 async function notificarSiHaceFalta(resultados) {
   if (!webhookUrl) return;
   const fallidos = resultados.filter((r) => !r.ok);
-  if (!fallidos.length && !avisos.length) return; // corrida limpia - no molestar
-
-  const lineas = [
-    ...fallidos.map((r) => `❌ [${r.tipo}] falló: ${r.error}`),
-    ...avisos.map((a) => `⚠️ ${a}`),
-  ];
-  const contenido = `**Precios Viedma - sync ${fallidos.length ? 'con errores' : 'con avisos'}**\n${lineas.join('\n')}`;
-
+  if (!fallidos.length && !avisos.length) return;
+  const lineas = [...fallidos.map((r) => `❌ [${r.tipo}] falló: ${r.error}`), ...avisos.map((a) => `⚠️ ${a}`)];
+  const contenido = `**Precios Viedma - sync ${fallidos.length ? 'con errores' : 'con avisos'}**\n${lineas.join('\n')}`.slice(0, 1900);
   try {
     await fetch(webhookUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content: contenido }),
+      body: JSON.stringify({ content: contenido, text: contenido }), // Discord usa content, Slack usa text
     });
   } catch (err) {
-    // No queremos que un webhook caído tire abajo el exit code del sync -
-    // los datos ya se guardaron, esto es solo la notificación.
     console.error('No pude mandar la notificación webhook:', err.message);
   }
 }
 
-async function main() {
+function parsearArgs(argv) {
+  const args = { archivo: null, tipos: ['minorista', 'mayorista'] };
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--archivo') args.archivo = argv[++i];
+    else if (argv[i] === '--tipo') args.tipos = [argv[++i]];
+  }
+  if (args.archivo && args.tipos.length > 1) args.tipos = ['minorista'];
+  return args;
+}
+
+async function main(argv = process.argv.slice(2)) {
+  const { archivo, tipos } = parsearArgs(argv);
   const resultados = [];
-  for (const tipo of ['minorista', 'mayorista']) {
+  for (const tipo of tipos) {
     try {
-      await syncTipo(tipo);
-      resultados.push({ tipo, ok: true });
+      const r = await syncTipo(tipo, { archivo });
+      resultados.push({ tipo, ok: true, ...r });
     } catch (err) {
-      // No abortar el otro tipo por esto: minorista y mayorista son fuentes
-      // independientes (CSVs y endpoints CKAN distintos), así que una falla
-      // en uno (SEPA caído, zip corrupto, etc.) no debería dejar sin sincronizar
-      // al otro que sí está disponible.
       console.error(`[${tipo}] ❌ Falló el sync:`, err.message);
       resultados.push({ tipo, ok: false, error: err.message });
     }
   }
+  aplicarRetencion();
+  try {
+    db.pragma('optimize');
+    db.pragma('wal_checkpoint(TRUNCATE)');
+  } catch {
+    // no crítico
+  }
 
   const fallidos = resultados.filter((r) => !r.ok);
-  if (fallidos.length > 0) {
-    console.error(`\n⚠️  Sync terminado con errores en: ${fallidos.map((r) => r.tipo).join(', ')}.`);
-  } else {
-    console.log('\nListo ✅');
-  }
+  if (fallidos.length) console.error(`\n⚠️  Sync terminado con errores en: ${fallidos.map((r) => r.tipo).join(', ')}.`);
+  else console.log('\nListo ✅');
   await notificarSiHaceFalta(resultados);
-  // El exit code sigue reflejando si hubo AL MENOS un fallo, para que un cron
-  // o GitHub Action pueda alertar - aunque el otro tipo sí haya sincronizado.
-  return fallidos.length === 0;
+  // Minorista es el que trae 5/6 sucursales; si mayorista (Diarco, que hoy
+  // no publica) falla, no se considera un sync fallido.
+  const criticoOk = resultados.some((r) => r.tipo === 'minorista' && r.ok) || !tipos.includes('minorista');
+  return criticoOk && fallidos.filter((r) => r.tipo === 'minorista').length === 0;
 }
 
-// Solo corre main() si el archivo se ejecuta directamente (`node
-// server/sync.js` / `npm run sync`), no cuando otro módulo lo requiere
-// (ej. los tests de server/sync.test.js) - un require() sin este guard
-// dispararía un sync completo contra la red real, algo que ya pasó una vez
-// sin querer y colgó la máquina por memoria (ver ROADMAP Fase 7, nota de
-// verificación pendiente).
 if (require.main === module) {
   main()
     .then((ok) => process.exit(ok ? 0 : 1))
     .catch((err) => {
-      // Esto solo debería dispararse por un error fuera del loop de syncTipo
-      // (ej. falla al inicializar la conexión a la DB).
       console.error('Error inesperado en sync:', err);
       process.exit(1);
     });
 }
 
-module.exports = { parseCsvTexto, pickColumn, bandCoincideConCadena, matchTrackedSucursal, fechaDelDataset, COLUMNS };
+module.exports = {
+  parseCsvTexto,
+  pickColumn,
+  parsePrecio,
+  bandCoincideConCadena,
+  matchTrackedSucursal,
+  fechaDelDataset,
+  elegirRecursoMasReciente,
+  procesarZipExterior,
+  filaAPrecio,
+  main,
+  COLUMNS,
+};

@@ -1,47 +1,54 @@
-// Service worker de la PWA (Fase 14). Cachea el "shell" de la app (HTML/CSS/
-// JS) para que abra rápido con señal mala en el supermercado - los datos de
-// precios (/api/*) NUNCA se cachean acá, siempre van a la red, porque
-// mostrar un precio viejo como si fuera de hoy sería peor que no mostrar
-// nada. Subir CACHE_VERSION cuando cambie el shell para invalidar el viejo.
-const CACHE_VERSION = 'precios-viedma-v1';
+// Service worker de la PWA. El "shell" (HTML/CSS/JS/fuentes) se cachea para
+// abrir rápido con mala señal adentro del súper. Los datos de /api/* NUNCA
+// se cachean: mostrar un precio viejo como si fuera de hoy es peor que no
+// mostrar nada.
+//  - HTML: red primero (un deploy llega enseguida), caché si no hay red.
+//  - Resto del shell: caché primero, actualizando en segundo plano.
+const CACHE = 'precios-viedma-v4';
 const SHELL = [
-  '/',
-  '/index.html',
-  '/canasta.html',
-  '/style.css',
-  '/app.js',
-  '/dispositivo.js',
-  '/canasta-page.js',
-  '/manifest.json',
-  '/icons/icon.svg',
+  '/', '/index.html', '/canasta', '/canasta.html', '/css/app.css', '/js/app.js', '/js/util.js', '/js/canasta.js', '/js/tema.js', '/js/sw-register.js',
+  '/manifest.json', '/icons/icon.svg',
+  '/fonts/barlow-condensed-latin-500-normal.woff2', '/fonts/barlow-condensed-latin-600-normal.woff2', '/fonts/barlow-condensed-latin-700-normal.woff2',
+  '/fonts/barlow-latin-400-normal.woff2', '/fonts/barlow-latin-500-normal.woff2', '/fonts/barlow-latin-600-normal.woff2',
 ];
 
-self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE_VERSION).then((cache) => cache.addAll(SHELL)));
-  self.skipWaiting();
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
 
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((nombres) => Promise.all(nombres.filter((n) => n !== CACHE_VERSION).map((n) => caches.delete(n))))
+self.addEventListener('activate', (e) => {
+  e.waitUntil(
+    caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
-self.addEventListener('fetch', (event) => {
-  const url = new URL(event.request.url);
-  if (url.origin !== location.origin || url.pathname.startsWith('/api/')) return; // datos siempre frescos, nunca cacheados
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== location.origin || url.pathname.startsWith('/api/') || url.pathname === '/healthz') return;
 
-  event.respondWith(
-    caches.match(event.request).then((cacheada) => {
-      const redFetch = fetch(event.request)
-        .then((respuesta) => {
-          if (respuesta.ok) caches.open(CACHE_VERSION).then((cache) => cache.put(event.request, respuesta.clone()));
-          return respuesta;
+  if (req.mode === 'navigate' || req.headers.get('accept')?.includes('text/html')) {
+    e.respondWith(
+      fetch(req)
+        .then((r) => {
+          if (r.ok) caches.open(CACHE).then((c) => c.put(req, r.clone()));
+          return r;
         })
-        .catch(() => cacheada); // sin red y sin caché tampoco: deja que el error se propague solo
+        .catch(() => caches.match(req).then((c) => c || caches.match('/')))
+    );
+    return;
+  }
 
-      return cacheada || redFetch;
+  e.respondWith(
+    caches.match(req).then((cacheada) => {
+      const red = fetch(req)
+        .then((r) => {
+          if (r.ok) caches.open(CACHE).then((c) => c.put(req, r.clone()));
+          return r;
+        })
+        .catch(() => cacheada);
+      return cacheada || red;
     })
   );
 });

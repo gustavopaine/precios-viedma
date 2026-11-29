@@ -1,12 +1,27 @@
 const Database = require('better-sqlite3');
+const fs = require('fs');
 const path = require('path');
+const { normalizarTexto } = require('./precio');
 
-// DB_PATH permite apuntar a un volumen persistente en producción (ej.
-// Fly.io monta el disco en /data - ver fly.toml y Fase 5 del ROADMAP). En
-// desarrollo local, sin la variable definida, sigue usando precios.db en
-// la raíz del proyecto como siempre.
+// DB_PATH permite apuntar a un volumen persistente en producción (Fly.io
+// monta el disco en /data - ver fly.toml). En desarrollo local, sin la
+// variable definida, usa precios.db en la raíz del proyecto.
 const dbPath = process.env.DB_PATH || path.join(__dirname, '..', 'precios.db');
+if (dbPath !== ':memory:') fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 const db = new Database(dbPath);
+
+// WAL + busy_timeout: el sync corre en un proceso hijo (scheduler.js) que
+// escribe decenas de miles de filas mientras el server web sigue leyendo.
+// Con el journal por defecto (DELETE) eso daba "database is locked" en las
+// búsquedas durante el sync; en WAL lectores y escritor no se bloquean.
+if (dbPath !== ':memory:') db.pragma('journal_mode = WAL');
+db.pragma('busy_timeout = 10000');
+db.pragma('synchronous = NORMAL');
+db.pragma('foreign_keys = ON');
+
+// Función SQL para backfillear la columna de búsqueda normalizada en DBs
+// viejas sin reescribir todo en JS.
+db.function('normalizar', { deterministic: true }, (t) => normalizarTexto(t));
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS precios (
@@ -26,14 +41,12 @@ db.exec(`
     UNIQUE(fecha, cadena, direccion, producto_id)
   );
 
-  CREATE INDEX IF NOT EXISTS idx_precios_nombre ON precios(producto_nombre);
   CREATE INDEX IF NOT EXISTS idx_precios_fecha ON precios(fecha);
   CREATE INDEX IF NOT EXISTS idx_precios_historico ON precios(producto_id, direccion, fecha);
+  CREATE INDEX IF NOT EXISTS idx_precios_sucursal_fecha ON precios(cadena, direccion, fecha);
 
   -- Cada visitante es un "dispositivo" anónimo (token generado en el
-  -- navegador, guardado en localStorage - mismo patrón que el changuito),
-  -- sin pedir cuenta ni contraseña. El mail es opcional: sin él, seguir
-  -- productos sigue funcionando, solo no llegan alertas (Fase 13).
+  -- navegador, guardado en localStorage), sin cuenta ni contraseña.
   CREATE TABLE IF NOT EXISTS dispositivos (
     token TEXT PRIMARY KEY,
     email TEXT,
@@ -41,10 +54,6 @@ db.exec(`
     creado_en TEXT NOT NULL
   );
 
-  -- Productos que cada dispositivo quiere que le avisen por mail si bajan
-  -- de precio. PRIMARY KEY compuesta (producto_id, dispositivo_token) para
-  -- que dos personas puedan seguir el mismo producto sin pisarse (Fase 13
-  -- - antes era de un solo usuario global, ver migración más abajo).
   CREATE TABLE IF NOT EXISTS seguidos (
     producto_id TEXT NOT NULL,
     dispositivo_token TEXT NOT NULL DEFAULT 'legacy',
@@ -54,8 +63,6 @@ db.exec(`
     PRIMARY KEY (producto_id, dispositivo_token)
   );
 
-  -- Métricas de uso anónimas y agregadas (Fase 16) - nunca guarda quién
-  -- hizo qué, solo cuántas veces pasó cada cosa por día.
   CREATE TABLE IF NOT EXISTS metricas (
     fecha TEXT NOT NULL,
     tipo TEXT NOT NULL,
@@ -64,27 +71,31 @@ db.exec(`
     PRIMARY KEY (fecha, tipo, detalle)
   );
 
-  -- Marca qué días ya corrió el sync diario del scheduler (server/scheduler.js).
   CREATE TABLE IF NOT EXISTS sync_runs (
     fecha TEXT PRIMARY KEY,
     corrido_en TEXT NOT NULL
   );
 
-  -- Evita mandar el aviso de "el sync de hoy está atrasado" (Fase 16) más
-  -- de una vez por día - el scheduler chequea cada hora.
   CREATE TABLE IF NOT EXISTS alertas_infra_enviadas (
     fecha TEXT PRIMARY KEY,
     enviado_en TEXT NOT NULL
   );
+
+  -- Resumen de cada corrida del sync por sucursal (nuevo): permite mostrar
+  -- en la app cuándo reportó por última vez cada sucursal y cuántos
+  -- productos trajo, sin recorrer la tabla precios entera.
+  CREATE TABLE IF NOT EXISTS sync_log (
+    fecha TEXT NOT NULL,
+    cadena TEXT NOT NULL,
+    direccion TEXT NOT NULL,
+    filas INTEGER NOT NULL,
+    corrido_en TEXT NOT NULL,
+    PRIMARY KEY (fecha, cadena, direccion)
+  );
 `);
 
-// Migraciones livianas para DBs creadas antes de que existieran estas
-// columnas (CREATE TABLE IF NOT EXISTS no las agrega a una tabla ya
-// existente). Fallan con "duplicate column name" si ya están, así que se
-// ignora ese caso puntual. rubro tiene que correr ANTES de su índice, o el
-// índice falla contra una tabla vieja que todavía no tiene la columna.
-// ultimo_precio tiene que correr ANTES de migrarSeguidosMultiDispositivo()
-// de abajo, que asume que la columna ya existe al copiar los datos viejos.
+// Migraciones livianas: CREATE TABLE IF NOT EXISTS no agrega columnas a una
+// tabla ya existente. Falla con "duplicate column name" si ya están.
 function agregarColumnaSiFalta(tabla, columna, tipo) {
   try {
     db.exec(`ALTER TABLE ${tabla} ADD COLUMN ${columna} ${tipo}`);
@@ -93,21 +104,48 @@ function agregarColumnaSiFalta(tabla, columna, tipo) {
   }
 }
 agregarColumnaSiFalta('precios', 'rubro', 'TEXT');
+// Columnas nuevas que SEPA ya mandaba pero la app tiraba:
+agregarColumnaSiFalta('precios', 'unidad_presentacion', 'TEXT'); // CC, GR, UNI...
+agregarColumnaSiFalta('precios', 'precio_referencia', 'REAL'); // precio por kg/l/u
+agregarColumnaSiFalta('precios', 'cantidad_referencia', 'REAL');
+agregarColumnaSiFalta('precios', 'unidad_referencia', 'TEXT');
+agregarColumnaSiFalta('precios', 'leyenda_promo1', 'TEXT'); // "2x1", "2do al 70%"...
+agregarColumnaSiFalta('precios', 'leyenda_promo2', 'TEXT');
+agregarColumnaSiFalta('precios', 'busqueda', 'TEXT'); // nombre+marca normalizado (sin tildes)
 agregarColumnaSiFalta('seguidos', 'ultimo_precio', 'REAL');
+agregarColumnaSiFalta('seguidos', 'precio_objetivo', 'REAL');
 agregarColumnaSiFalta('dispositivos', 'telegram_chat_id', 'TEXT');
+agregarColumnaSiFalta('dispositivos', 'actualizado_en', 'TEXT');
 
 db.exec('CREATE INDEX IF NOT EXISTS idx_precios_rubro ON precios(rubro)');
+db.exec('CREATE INDEX IF NOT EXISTS idx_seguidos_token ON seguidos(dispositivo_token)');
+// idx_precios_nombre ya no se usa (la búsqueda va por `busqueda`); se
+// elimina para no pagar su costo en cada insert del sync.
+db.exec('DROP INDEX IF EXISTS idx_precios_nombre');
 
-// Migración de "seguidos" de single-usuario (PK solo producto_id) a
-// multi-dispositivo (PK compuesta) - SQLite no permite ALTER TABLE para
-// cambiar la PRIMARY KEY, así que se reconstruye la tabla. Los seguidos ya
-// existentes (de antes de la Fase 13) quedan bajo el token 'legacy' - se
-// pierden de vista hasta que alguien los vuelva a seguir desde un
-// dispositivo real, pero no se borran.
+// Backfill de `busqueda` para filas viejas (una sola vez, en lotes, para no
+// bloquear demasiado el arranque con DBs grandes).
+function backfillBusqueda() {
+  const pendiente = db.prepare('SELECT 1 FROM precios WHERE busqueda IS NULL LIMIT 1').get();
+  if (!pendiente) return;
+  const lote = db.prepare(
+    `UPDATE precios SET busqueda = normalizar(coalesce(producto_nombre,'') || ' ' || coalesce(producto_marca,''))
+     WHERE id IN (SELECT id FROM precios WHERE busqueda IS NULL LIMIT 20000)`
+  );
+  let total = 0;
+  for (;;) {
+    const { changes } = lote.run();
+    total += changes;
+    if (!changes) break;
+  }
+  if (total) console.log(`[db] Columna de búsqueda completada para ${total} filas existentes.`);
+}
+backfillBusqueda();
+
+// Migración de "seguidos" single-usuario -> multi-dispositivo (PK compuesta).
 function migrarSeguidosMultiDispositivo() {
   const columnas = db.prepare('PRAGMA table_info(seguidos)').all().map((c) => c.name);
-  if (columnas.includes('dispositivo_token')) return; // ya migrado
-
+  if (columnas.includes('dispositivo_token')) return;
   db.exec(`
     CREATE TABLE seguidos_nuevo (
       producto_id TEXT NOT NULL,
@@ -115,6 +153,7 @@ function migrarSeguidosMultiDispositivo() {
       producto_nombre TEXT NOT NULL,
       agregado_en TEXT NOT NULL,
       ultimo_precio REAL,
+      precio_objetivo REAL,
       PRIMARY KEY (producto_id, dispositivo_token)
     );
     INSERT INTO seguidos_nuevo (producto_id, dispositivo_token, producto_nombre, agregado_en, ultimo_precio)

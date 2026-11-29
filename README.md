@@ -1,52 +1,89 @@
 # Precios Viedma
 
-Comparador de precios entre los 4 supermercados grandes de Viedma:
-**Changomás, Cooperativa Obrera (2 sucursales), La Anónima (2 sucursales) y Diarco**,
-usando datos oficiales del **SEPA** (Sistema Electrónico de Publicidad de Precios
-Argentinos), publicados diariamente por el Gobierno Nacional.
+Comparador de precios de los supermercados de Viedma (**Changomás, Cooperativa
+Obrera ×2, La Anónima ×2 y Diarco**) con datos oficiales del **SEPA**
+(Sistema Electrónico de Publicidad de Precios Argentinos), que publica el
+Gobierno Nacional todos los días.
 
-- Minoristas (Changomás, Cooperativa Obrera, La Anónima): `datos.produccion.gob.ar/dataset/sepa-precios`
-- Mayoristas (Diarco): `datos.produccion.gob.ar/dataset/precios-claros-sepa-mayoristas`
+## Qué hace
+
+- **Búsqueda** por nombre (varias palabras, sin importar tildes) o por código de
+  barras, con **escáner con la cámara** en los celulares que lo soportan.
+- El precio más barato se marca con una etiqueta de góndola. Se muestran las promos con su
+  condición ("Llevando 2, el 2do al 50%"), el **precio por kg/litro** y cuánto
+  más caro es cada súper.
+- **Ficha de producto** con un gráfico de la evolución del precio por cadena y un link para compartir.
+- **Changuito con cantidades**: total en cada sucursal, la opción "todo en un
+  solo lugar" como ticket, y la **hoja de ruta** si conviene repartir la compra.
+  Se puede compartir por link o copiar como texto.
+- **Avisos de precio** por mail o Telegram, cuando algo baja o llega al
+  **precio objetivo** que elegiste. Los mails traen un link para darse de baja.
+- **Ofertas del día**, filtrables por cadena.
+- **Índice público de la canasta básica** (`/canasta`): comparación justa entre
+  cadenas (solo productos que informaron todas), evolución y descarga en CSV.
+- PWA instalable, funciona con mala señal, modo oscuro y accesible.
+- Página de **métricas** anónimas (`/metricas`), protegible con clave.
 
 ## Cómo correrlo
 
+Requiere Node 20 o más nuevo.
+
 ```bash
 npm install
-npm run sync    # descarga el dataset del día y filtra Viedma (tarda un rato, son archivos grandes)
-npm start        # levanta el servidor en http://localhost:3000
+npm run sync      # baja el dataset del día de SEPA y filtra Viedma
+npm start         # http://localhost:3000
 ```
 
-## Formato real de los datos de SEPA
+### Probar sin bajar nada (datos de ejemplo)
 
-El zip que publica SEPA no es un CSV plano: es un zip con un zip por
-comercio adentro, y cada comercio trae 3 CSV (`comercio.csv`,
-`sucursales.csv`, `productos.csv`) unidos por `id_sucursal`. Los nombres
-reales de columna, el mapeo por cadena/sucursal y los casos conocidos
-(Diarco ausente del feed mayorista, códigos ISO de provincia, etc.) están
-documentados con el detalle completo en [`ROADMAP.md`](./ROADMAP.md) - ahí
-también está el historial de qué se probó y qué falta.
+```bash
+npm run demo        # crea demo.db con 21 días de datos inventados
+npm run start:demo  # levanta la app usando demo.db
+```
 
-Si SEPA vuelve a cambiar el formato, `npm run sync` avisa solo con un
-warning (`Ningún alias de "..." matchea las columnas`) - el mapeo de
-columnas está en `COLUMNS` dentro de `server/sync.js`.
+`demo.db` es independiente de `precios.db` (los datos reales).
 
-## Automatizar el sync diario
+### Otros comandos
 
-- **GitHub Actions** (si el repo vive en GitHub): ya hay un workflow en
-  [`.github/workflows/sync.yml`](./.github/workflows/sync.yml) que corre
-  `npm run sync` todos los días y commitea `precios.db` si cambió. Necesita
-  que el proyecto esté en un repo de GitHub con Actions habilitado.
-- **Cron en un VPS propio**, alternativa más simple si no se usa GitHub
-  Actions:
-  ```
-  0 8 * * * cd /ruta/al/proyecto && npm run sync >> sync.log 2>&1
-  ```
-- **Alertas**: si se define la variable de entorno `SYNC_WEBHOOK_URL`
-  (compatible con webhooks de Discord), el sync manda un aviso ahí cuando
-  falla un tipo o cuando alguna sucursal trackeada da 0 filas ese día -
-  útil para detectar sin mirar logs cuando una cadena deja de reportar.
+| Comando | Qué hace |
+|---|---|
+| `npm test` | 87 tests (lógica, sync contra un zip con la estructura real de SEPA, API completa) |
+| `npm run sync -- --archivo sepa.zip` | Procesa un zip de SEPA ya descargado |
+| `npm run check-alertas` | Manda los avisos de baja (sin SMTP/Telegram: modo prueba, solo loguea) |
+| `npm run backfill-rubro` | Recalcula el rubro de todas las filas |
 
-## Próximos pasos
+## Configuración
 
-Ver [`ROADMAP.md`](./ROADMAP.md) para el detalle de fases, qué está hecho
-y qué sigue.
+Copiá `.env.example` a `.env`. Todo es opcional; las variables más útiles:
+
+- `SMTP_*`: envío de mails de alerta.
+- `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET`: avisos por Telegram.
+- `PUBLIC_URL`: la URL pública, para los links de los mails.
+- `METRICAS_TOKEN`: clave para ver `/metricas`.
+- `SYNC_WEBHOOK_URL`: aviso a Discord/Slack cuando el sync falla o una sucursal no aparece.
+- `ALERTA_MIN_BAJA_PCT`, `MAX_ANTIGUEDAD_DIAS`, `RETENCION_DIAS`, `SYNC_HORA_UTC`, `RATE_LIMIT_POR_MINUTO`.
+
+## Despliegue (Fly.io)
+
+`fly.toml` y `Dockerfile` ya están listos: volumen persistente en `/data`, health
+check en `/healthz` y scheduler interno (`ENABLE_SCHEDULER=true`) que corre el
+sync y las alertas una vez por día. Los secretos se cargan con `fly secrets set`.
+
+## Estructura
+
+```
+server/
+  app.js          rutas de la API y middlewares (seguridad, rate limit, caché)
+  index.js        arranque, scheduler y apagado prolijo
+  consultas.js    qué precios están vigentes, búsqueda, ofertas, histórico
+  sync.js         descarga y procesamiento en streaming de SEPA
+  changuito.js    canasta.js  alertas.js  precio.js  rubro.js  metricas.js
+public/
+  index.html  js/app.js  js/util.js  css/app.css   app principal
+  canasta.html  js/canasta.js                       índice público
+  metricas.html js/metricas.js                      métricas
+test/             tests de API + generador de zips con formato SEPA
+```
+
+Detalles del formato real de SEPA y el historial del proyecto: [`ROADMAP.md`](./ROADMAP.md).
+Qué cambió en la versión 2: [`CHANGELOG.md`](./CHANGELOG.md).

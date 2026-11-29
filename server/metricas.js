@@ -1,20 +1,28 @@
-// Métricas mínimas y anónimas de uso (Fase 16 del ROADMAP) - no trackea
-// personas, solo cuenta eventos agregados por día (búsquedas, uso del
-// changuito, vistas de la canasta pública, etc.) para poder responder
-// "¿la app se usa? ¿qué buscan?" sin abrir precios.db a mano.
+// Métricas mínimas y anónimas de uso - no trackea personas, solo cuenta
+// eventos agregados por día.
+const { normalizarTexto, fechaHoyUTC } = require('./precio');
 
-// Guarda/incrementa un evento del día de hoy. `detalle` es libre según el
-// tipo: el término buscado para 'busqueda', vacío para eventos sin
-// variantes (changuito, canasta_vista).
+const TIPOS = ['busqueda', 'changuito', 'canasta_vista', 'producto_vista', 'seguir', 'compartir'];
+
+// `detalle` se normaliza y recorta: antes se guardaba cualquier texto que
+// mandara el cliente tal cual (y la página de métricas lo inyectaba como
+// HTML -> XSS almacenado). También evita que la tabla crezca sin límite con
+// variantes de mayúsculas/tildes del mismo término.
 function registrarEvento(db, tipo, detalle = '') {
-  const fecha = new Date().toISOString().slice(0, 10);
-  db.prepare(
-    `INSERT INTO metricas (fecha, tipo, detalle, veces) VALUES (?, ?, ?, 1)
-     ON CONFLICT(fecha, tipo, detalle) DO UPDATE SET veces = veces + 1`
-  ).run(fecha, tipo, detalle);
+  if (!TIPOS.includes(tipo)) return;
+  const d = tipo === 'busqueda' ? normalizarTexto(detalle).toLowerCase().slice(0, 60) : String(detalle || '').slice(0, 60);
+  if (tipo === 'busqueda' && d.length < 3) return;
+  try {
+    db.prepare(
+      `INSERT INTO metricas (fecha, tipo, detalle, veces) VALUES (?, ?, ?, 1)
+       ON CONFLICT(fecha, tipo, detalle) DO UPDATE SET veces = veces + 1`
+    ).run(fechaHoyUTC(), tipo, d);
+  } catch (err) {
+    // Las métricas nunca deben romper una request real (ej. DB ocupada por el sync).
+    console.warn('[metricas] no pude registrar evento:', err.message);
+  }
 }
 
-// `filas`: filas crudas de la tabla `metricas` (fecha, tipo, detalle, veces).
 function resumenMetricas(filas) {
   const porDiaMap = {};
   const terminos = {};
@@ -22,15 +30,9 @@ function resumenMetricas(filas) {
   for (const f of filas) {
     if (!porDiaMap[f.fecha]) porDiaMap[f.fecha] = { fecha: f.fecha };
     porDiaMap[f.fecha][f.tipo] = (porDiaMap[f.fecha][f.tipo] || 0) + f.veces;
-
-    if (f.tipo === 'busqueda' && f.detalle) {
-      terminos[f.detalle] = (terminos[f.detalle] || 0) + f.veces;
-    }
+    if (f.tipo === 'busqueda' && f.detalle) terminos[f.detalle] = (terminos[f.detalle] || 0) + f.veces;
   }
 
-  // Todos los tipos conocidos en cada día, aunque ese día no haya tenido
-  // ningún evento de ese tipo (0 en vez de undefined - más fácil de leer).
-  const TIPOS = ['busqueda', 'changuito', 'canasta_vista'];
   const porDia = Object.values(porDiaMap)
     .map((d) => {
       const completo = { fecha: d.fecha };
@@ -44,7 +46,10 @@ function resumenMetricas(filas) {
     .sort((a, b) => b.veces - a.veces)
     .slice(0, 20);
 
-  return { porDia, terminosTop };
+  const totales = {};
+  for (const t of TIPOS) totales[t] = porDia.reduce((s, d) => s + d[t], 0);
+
+  return { porDia, terminosTop, totales };
 }
 
-module.exports = { registrarEvento, resumenMetricas };
+module.exports = { registrarEvento, resumenMetricas, TIPOS };

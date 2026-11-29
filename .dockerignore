@@ -1,8 +1,9 @@
 node_modules
-precios.db
+.git
 .env
 .env.*
-!.env.example
-.git
-graphify-out
-*.md
+*.db
+*.db-*
+test
+scripts
+.github

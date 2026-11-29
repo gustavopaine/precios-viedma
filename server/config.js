@@ -9,6 +9,10 @@ module.exports = {
   // en vivo: Río Negro aparece como "AR-R").
   provincia: 'AR-R',
   localidad: 'VIEDMA',
+  // Si SEPA trae la localidad, tiene que contener alguna de estas (sin
+  // tildes, mayúsculas). Antes alcanzaba con estar en Río Negro, y una
+  // sucursal de otra ciudad con la misma calle podía pisar los precios.
+  localidades: ['VIEDMA'],
   sucursales: [
     {
       cadena: 'Changomás',
@@ -49,6 +53,10 @@ module.exports = {
       bandera: 'DIARCO',
       tipo: 'mayorista',
       direccion: 'Ruta 3 y Venezuela (ex Av. Pres. Juan D. Perón)',
+      // Diarco hoy no publica en datos.produccion.gob.ar (ver ROADMAP Fase
+      // 0): se deja configurada por si empieza a reportar, pero sin mandar
+      // un aviso diario por webhook mientras siga ausente.
+      opcional: true,
     },
   ],
   // Endpoints CKAN del portal de datos abiertos donde viven los recursos

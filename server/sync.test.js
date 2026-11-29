@@ -1,5 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+process.env.DB_PATH = path.join(os.tmpdir(), `pv-sync-test-${process.pid}.db`);
+const { parsePrecio, elegirRecursoMasReciente, procesarZipExterior } = require('./sync');
+const { generarZipSepa } = require('../test/fixture-sepa');
 const { parseCsvTexto, pickColumn, bandCoincideConCadena, matchTrackedSucursal, fechaDelDataset, COLUMNS } = require('./sync');
 
 // Fixtures fijos con los nombres de columna reales de SEPA, confirmados
@@ -94,4 +100,89 @@ test('fechaDelDataset cae al día de hoy si no encuentra el patrón de fecha', (
   const outerFalso = { getEntries: () => [{ entryName: 'sin-fecha/algo.zip' }] };
   const hoy = new Date().toISOString().slice(0, 10);
   assert.equal(fechaDelDataset(outerFalso), hoy);
+});
+
+// ---- Nuevos tests ----
+
+test('matchTrackedSucursal NO matchea una sucursal de otra ciudad de Río Negro con la misma calle', () => {
+  const fila = parseCsvTexto(
+    ['id_sucursal|sucursales_calle|sucursales_numero|sucursales_localidad|sucursales_provincia', '9|Rivadavia|1200|SAN CARLOS DE BARILOCHE|AR-R'].join('\n')
+  )[0];
+  const trackeadas = [{ cadena: 'La Anónima', bandera: 'LA ANONIMA', tipo: 'minorista', direccion: 'Rivadavia 450' }];
+  assert.equal(matchTrackedSucursal(fila, trackeadas), null);
+});
+
+test('matchTrackedSucursal usa la provincia como respaldo solo si la localidad viene vacía', () => {
+  const fila = parseCsvTexto(['id_sucursal|sucursales_calle|sucursales_numero|sucursales_localidad|sucursales_provincia', '9|Rivadavia|450||AR-R'].join('\n'))[0];
+  const trackeadas = [{ cadena: 'La Anónima', bandera: 'LA ANONIMA', tipo: 'minorista', direccion: 'Rivadavia 450' }];
+  assert.equal(matchTrackedSucursal(fila, trackeadas).direccion, 'Rivadavia 450');
+});
+
+test('matchTrackedSucursal ignora tildes y mayúsculas en la localidad', () => {
+  const fila = parseCsvTexto(['id_sucursal|sucursales_calle|sucursales_numero|sucursales_localidad|sucursales_provincia', '1|tierra del fuego|514|Viedma|AR-R'].join('\n'))[0];
+  const trackeadas = [{ cadena: 'Changomás', bandera: 'CHANGOMAS', tipo: 'minorista', direccion: 'Tierra del Fuego 514' }];
+  assert.ok(matchTrackedSucursal(fila, trackeadas));
+});
+
+test('bandCoincideConCadena ignora tildes ("La Anónima" vs "LA ANONIMA")', () => {
+  assert.equal(bandCoincideConCadena('La Anónima', 'LA ANONIMA'), true);
+  assert.equal(bandCoincideConCadena('Changomás', 'CHANGOMAS'), true);
+});
+
+test('parsePrecio entiende punto y coma decimal, y descarta vacíos o ceros', () => {
+  assert.equal(parsePrecio('1950.00'), 1950);
+  assert.equal(parsePrecio('1.950,50'), 1950.5);
+  assert.equal(parsePrecio('99,9'), 99.9);
+  assert.equal(parsePrecio(''), null);
+  assert.equal(parsePrecio('0.00'), null);
+  assert.equal(parsePrecio(null), null);
+});
+
+test('elegirRecursoMasReciente ordena por last_modified, no por created', () => {
+  const url = elegirRecursoMasReciente([
+    { format: 'ZIP', url: 'sabado.zip', created: '2025-01-10', last_modified: '2026-11-21T10:00:00' },
+    { format: 'ZIP', url: 'jueves.zip', created: '2025-01-01', last_modified: '2026-11-26T10:00:00' },
+    { format: 'CSV', url: 'otra.csv', created: '2026-12-01', last_modified: '2026-12-01' },
+  ]);
+  assert.equal(url, 'jueves.zip');
+});
+
+test('procesarZipExterior procesa un zip con la estructura real de SEPA en streaming', async () => {
+  const tmp = path.join(os.tmpdir(), `pv-fixture-${process.pid}.zip`);
+  fs.writeFileSync(tmp, generarZipSepa('2026-11-28', 0));
+  const r = await procesarZipExterior(tmp, 'minorista');
+  fs.rmSync(tmp, { force: true });
+
+  assert.equal(r.fecha, '2026-11-28');
+  assert.equal(r.errores, 0);
+  // Las 5 sucursales minoristas de Viedma tienen filas; Bariloche/Roca/CABA no.
+  const sucs = Object.keys(r.filasPorSucursal);
+  assert.equal(sucs.length, 5);
+  for (const n of Object.values(r.filasPorSucursal)) assert.ok(n > 10);
+
+  const db = require('./db');
+  const fila = db.prepare("SELECT * FROM precios WHERE producto_id = '7798316700815' AND direccion = 'Tierra del Fuego 514'").get();
+  assert.equal(fila.unidad_presentacion, 'CC');
+  assert.ok(fila.precio_referencia > 0);
+  assert.equal(fila.busqueda, 'ACEITE GIRASOL COCINERO');
+  // Ni la fila sin id ni el pie "Última actualización" se guardan
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM precios WHERE producto_id IS NULL OR producto_nombre LIKE 'PRODUCTO SIN ID'").get().n, 0);
+  // Nada de otras ciudades
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM precios WHERE direccion NOT IN ('Tierra del Fuego 514','Saavedra 1455','Moreno 1036','Alvaro Barros 1408','Rivadavia 450')").get().n, 0);
+  // sync_log registrado
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM sync_log WHERE fecha = '2026-11-28' AND filas > 0").get().n, 5);
+});
+
+test('re-procesar el mismo zip no duplica filas', async () => {
+  const db = require('./db');
+  const antes = db.prepare('SELECT COUNT(*) n FROM precios').get().n;
+  const tmp = path.join(os.tmpdir(), `pv-fixture2-${process.pid}.zip`);
+  fs.writeFileSync(tmp, generarZipSepa('2026-11-28', 0));
+  await procesarZipExterior(tmp, 'minorista');
+  fs.rmSync(tmp, { force: true });
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM precios').get().n, antes);
+});
+
+test.after(() => {
+  for (const suf of ['', '-wal', '-shm']) fs.rmSync(process.env.DB_PATH + suf, { force: true });
 });

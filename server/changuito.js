@@ -1,14 +1,16 @@
-// Cálculo puro del "changuito ideal" (Fase 9 del ROADMAP), separado de la
-// consulta a la DB para poder testearlo con datos fijos. `filas` son filas
-// de `precios` ya filtradas por producto_id IN (...) y fecha = hoy.
-function mejorPrecio(fila) {
-  return [fila.precio_lista, fila.precio_promo1, fila.precio_promo2].filter(Boolean).sort((a, b) => a - b)[0];
+// Cálculo puro del "changuito ideal", separado de la DB para testearlo con
+// datos fijos. `filas` son filas de `precios` ya filtradas a lo vigente.
+// `cantidades` (opcional) es { producto_id: n } - antes el changuito no
+// tenía cantidades y "3 leches" se calculaba como 1.
+const { mejorPrecio } = require('./precio');
+
+function cantidadDe(cantidades, id) {
+  const n = Number(cantidades?.[id]);
+  return Number.isFinite(n) && n > 0 ? Math.min(Math.round(n), 99) : 1;
 }
 
-function calcularChanguito(filas, ids) {
+function calcularChanguito(filas, ids, cantidades = {}) {
   const porSucursal = {};
-  // mejorGlobal[producto_id] = { precio, cadena, direccion } - el precio
-  // más barato de ESE producto en cualquier sucursal, para el dividido.
   const mejorGlobal = {};
 
   for (const fila of filas) {
@@ -28,8 +30,8 @@ function calcularChanguito(filas, ids) {
 
   const totales = Object.values(porSucursal)
     .map((s) => {
-      const encontrados = Object.keys(s.precios);
-      const total = encontrados.reduce((sum, id) => sum + s.precios[id], 0);
+      const encontrados = ids.filter((id) => s.precios[id] !== undefined);
+      const total = encontrados.reduce((sum, id) => sum + s.precios[id] * cantidadDe(cantidades, id), 0);
       return {
         cadena: s.cadena,
         direccion: s.direccion,
@@ -37,35 +39,34 @@ function calcularChanguito(filas, ids) {
         disponibles: encontrados.length,
         de: ids.length,
         faltantes: ids.filter((id) => s.precios[id] === undefined),
+        items: encontrados.map((id) => ({ producto_id: id, precio: s.precios[id], cantidad: cantidadDe(cantidades, id) })),
       };
     })
     .sort((a, b) => b.disponibles - a.disponibles || a.total - b.total);
 
   const idsEncontrados = ids.filter((id) => mejorGlobal[id]);
   const dividido = {
-    total: idsEncontrados.reduce((sum, id) => sum + mejorGlobal[id].precio, 0),
+    total: idsEncontrados.reduce((sum, id) => sum + mejorGlobal[id].precio * cantidadDe(cantidades, id), 0),
     disponibles: idsEncontrados.length,
     de: ids.length,
     faltantes: ids.filter((id) => !mejorGlobal[id]),
-    detalle: idsEncontrados.map((id) => ({ producto_id: id, ...mejorGlobal[id] })),
+    detalle: idsEncontrados.map((id) => ({ producto_id: id, cantidad: cantidadDe(cantidades, id), ...mejorGlobal[id] })),
+    // Cuántas sucursales distintas hay que visitar para el dividido.
+    paradas: new Set(idsEncontrados.map((id) => `${mejorGlobal[id].cadena}|${mejorGlobal[id].direccion}`)).size,
   };
 
   // El "ahorro" de dividir solo tiene sentido contra una sucursal que cubra
-  // LA MISMA cantidad de productos que el dividido - si no, se estarían
-  // comparando canastas distintas (dividido cubre más porque combina
-  // sucursales, así que va a costar más en total aunque cada producto
-  // individual sea más barato). totales ya está ordenado por disponibles
-  // desc primero, así que si existe una sucursal con cobertura completa
-  // equivalente, es totales[0].
+  // LA MISMA cantidad de productos - si no, se comparan canastas distintas.
   const mejorUnaSola = totales[0] && totales[0].disponibles === dividido.disponibles ? totales[0] : null;
   const ahorro = mejorUnaSola
     ? {
         monto: mejorUnaSola.total - dividido.total,
         porcentaje: mejorUnaSola.total ? ((mejorUnaSola.total - dividido.total) / mejorUnaSola.total) * 100 : 0,
+        contra: { cadena: mejorUnaSola.cadena, direccion: mejorUnaSola.direccion },
       }
     : null;
 
   return { totales, dividido, ahorro };
 }
 
-module.exports = { calcularChanguito };
+module.exports = { calcularChanguito, cantidadDe };

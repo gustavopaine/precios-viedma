@@ -1,46 +1,58 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es-AR">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Índice de precios de Viedma — Canasta básica</title>
-<link rel="stylesheet" href="style.css" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Índice de precios de Viedma · Canasta básica</title>
+<meta name="description" content="Evolución diaria del costo de una canasta de 10 productos básicos en los supermercados de Viedma, con datos oficiales de SEPA." />
+<link rel="stylesheet" href="/css/app.css" />
 <link rel="manifest" href="/manifest.json" />
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
-<meta name="theme-color" content="#1a8f4c" />
+<meta name="theme-color" content="#15233F" />
+<script src="/js/tema.js"></script>
 </head>
-<body>
-  <header>
-    <h1>📊 Índice de precios de Viedma</h1>
-    <p>Evolución del costo de una canasta básica de 10 productos en los supermercados de Viedma.</p>
-    <p id="fuente" class="estado"></p>
+<body class="sin-tabs">
+  <header class="topbar">
+    <a class="marca" href="/"><img src="/icons/icon.svg" alt="" width="32" height="32" /><span>Precios Viedma</span></a>
+    <a class="btn btn-secundario btn-chico" href="/" style="margin-left:auto">Ir al comparador</a>
   </header>
+  <main id="contenido">
+    <h1>Índice de la canasta básica de Viedma</h1>
+    <p class="bajada">Cuánto cuestan 10 productos básicos en cada cadena, día por día. Pensado para vecinos, prensa y municipio: se puede citar y descargar.</p>
+    <p id="fuente" class="fuente"></p>
 
-  <main class="canasta-main">
-    <section class="canasta-productos">
-      <h2>Productos de la canasta</h2>
-      <ul id="lista-canasta" class="lista-canasta"></ul>
+    <section aria-labelledby="t-hoy">
+      <h2 id="t-hoy">Hoy, con los mismos productos en todas</h2>
+      <p class="ayuda" id="nota-comparable"></p>
+      <div id="resumen" class="canasta-resumen"></div>
     </section>
 
-    <section class="canasta-tabla-section">
-      <h2>Costo total por cadena y fecha</h2>
-      <div class="tabla-scroll">
-        <table id="tabla-canasta" class="tabla-canasta">
-          <thead><tr><th>Fecha</th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
-      <p id="sin-datos" class="vacio" hidden>Todavía no hay suficiente histórico para mostrar una evolución.</p>
+    <section aria-labelledby="t-evol">
+      <h2 id="t-evol" class="titulo-chico">Evolución del costo total</h2>
+      <div id="grafico"></div>
+      <p id="sin-datos" class="ayuda" hidden>Todavía no hay suficientes días de datos para mostrar una evolución.</p>
     </section>
 
-    <p class="canasta-nota">
-      Cobertura parcial: no todas las cadenas reportan a SEPA los mismos productos exactos, así que
-      algunos totales cubren menos de 10/10 productos ese día (se indica entre paréntesis).
-      <a href="/">← Volver al comparador</a>
-    </p>
+    <section aria-labelledby="t-detalle">
+      <h2 id="t-detalle" class="titulo-chico">Precio de cada producto hoy</h2>
+      <div class="tabla-scroll"><table class="tabla" id="tabla-detalle"><thead></thead><tbody></tbody></table></div>
+    </section>
+
+    <section aria-labelledby="t-hist">
+      <h2 id="t-hist" class="titulo-chico">Total por fecha</h2>
+      <p class="ayuda">Entre paréntesis, cuántos de los 10 productos informó la cadena ese día.</p>
+      <div class="tabla-scroll"><table class="tabla" id="tabla-canasta"><thead></thead><tbody></tbody></table></div>
+      <p style="margin-top:1rem"><a class="btn btn-secundario" href="/api/canasta.csv" download>Descargar datos (CSV)</a></p>
+    </section>
+
+    <section class="prosa" aria-labelledby="t-metodo">
+      <h2 id="t-metodo" class="titulo-chico">Metodología</h2>
+      <p>Se toma el precio más bajo del día (lista o promoción) de cada producto en cada cadena; si una cadena tiene dos sucursales en Viedma, se usa la más barata. SEPA informa productos por código de barras exacto, así que no todas las cadenas reportan los mismos 10 artículos todos los días.</p>
+      <p>Por eso la comparación de arriba usa solo los productos que informaron <em>todas</em> las cadenas ese día: es la forma justa de decir cuál es más barata. El total por fecha incluye todo lo que cada cadena informó.</p>
+    </section>
   </main>
-
-  <script src="canasta-page.js"></script>
-  <script src="sw-register.js"></script>
+  <footer class="pie"><p>Fuente: SEPA (Sistema Electrónico de Publicidad de Precios Argentinos), Gobierno Nacional. Precios informados por cada cadena.</p></footer>
+  <script type="module" src="/js/canasta.js"></script>
+  <script src="/js/sw-register.js" defer></script>
 </body>
 </html>

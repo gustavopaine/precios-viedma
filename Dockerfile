@@ -1,18 +1,19 @@
-# Imagen simple para desplegar en Fly.io (ver ROADMAP Fase 5). node:20-slim
-# (Debian) en vez de alpine: better-sqlite3 trae binarios nativos
-# precompilados para glibc, evita depender de toolchain de compilación en
-# la imagen (que alpine/musl a veces necesita si no hay binario prebuild).
-FROM node:20-slim
+# node:22-slim (Debian): better-sqlite3 trae binarios precompilados para glibc.
+FROM node:22-slim
 
 WORKDIR /app
+ENV NODE_ENV=production
 
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
+RUN npm ci --omit=dev && npm cache clean --force
 
 COPY server ./server
 COPY public ./public
 
-ENV NODE_ENV=production
-EXPOSE 3000
+# Corre como usuario sin privilegios; /data es el volumen de Fly.io.
+RUN mkdir -p /data && chown -R node:node /data /app
+USER node
 
+EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "server/index.js"]

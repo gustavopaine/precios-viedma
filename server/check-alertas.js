@@ -1,110 +1,122 @@
-// Corre el chequeo diario de productos seguidos (Fases 10, 13 y 15 del
-// ROADMAP): compara el mejor precio de hoy de cada producto seguido contra
-// el último precio visto, agrupa las bajas por dispositivo (cada persona
-// sigue lo suyo, ver Fase 13) y manda un aviso a cada uno por los canales
-// que tenga vinculados (mail, Telegram, o ambos). Pensado para correr
-// después de `npm run sync` (mismo día, mismos datos ya cargados) -
-// separado de sync.js porque es una responsabilidad distinta.
+// Chequeo diario de productos seguidos: compara el mejor precio vigente de
+// cada producto seguido contra el último visto, agrupa las bajas por
+// dispositivo y avisa por los canales que tenga vinculados (mail/Telegram).
 //
-// Sin SMTP_*/TELEGRAM_BOT_TOKEN configurados, corre en modo "dry-run":
-// loguea las bajas en vez de mandar el aviso. Un dispositivo sin ningún
-// canal vinculado también se loguea y se salta, sin romper el resto.
+// Sin SMTP_*/TELEGRAM_BOT_TOKEN corre en modo "dry-run" (loguea).
+//
+// Correcciones respecto de la versión anterior:
+//  - un mail/Telegram que falla para UN dispositivo ya no aborta la corrida
+//    entera (antes el throw cortaba el loop, no se actualizaba
+//    ultimo_precio y al día siguiente se reenviaba todo a todos);
+//  - usa la fecha vigente de cada sucursal (no solo el MAX(fecha) global);
+//  - mail en HTML con link para darse de baja.
 require('dotenv').config();
 const nodemailer = require('nodemailer');
 const db = require('./db');
+const { filasVigentesDe } = require('./consultas');
+const { mejorPrecio } = require('./precio');
 const { detectarBajas, agruparBajasPorDispositivo, enviarAlertaBajas, enviarAlertaTelegram, formatearCuerpo } = require('./alertas');
 const { enviarMensajeTelegram } = require('./telegram');
 
-function mejorPrecioDeHoy(productoId) {
-  // El mismo producto puede estar en varias sucursales - nos importa la
-  // más barata disponible hoy, sea cual sea la cadena.
-  const rows = db
-    .prepare(
-      `SELECT cadena, direccion, precio_lista, precio_promo1, precio_promo2
-       FROM precios
-       WHERE producto_id = ? AND fecha = (SELECT MAX(fecha) FROM precios)`
-    )
-    .all(productoId);
-
-  let mejor = null;
-  for (const r of rows) {
-    const precio = [r.precio_lista, r.precio_promo1, r.precio_promo2].filter(Boolean).sort((a, b) => a - b)[0];
-    if (precio !== undefined && (!mejor || precio < mejor.precio)) {
-      mejor = { precio, cadena: r.cadena, direccion: r.direccion };
-    }
+function mejoresPreciosVigentes(ids) {
+  const mejores = {};
+  for (const r of filasVigentesDe(ids)) {
+    const precio = mejorPrecio(r);
+    if (precio === undefined) continue;
+    const actual = mejores[r.producto_id];
+    if (!actual || precio < actual.precio) mejores[r.producto_id] = { precio, cadena: r.cadena, direccion: r.direccion };
   }
-  return mejor;
+  return mejores;
 }
 
 function crearTransporter() {
-  const { SMTP_HOST, SMTP_USER, SMTP_PASS, SMTP_PORT } = process.env;
+  const { SMTP_HOST, SMTP_USER, SMTP_PASS, SMTP_PORT, SMTP_SECURE } = process.env;
   if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS) return null;
+  const port = Number(SMTP_PORT) || 587;
   return nodemailer.createTransport({
     host: SMTP_HOST,
-    port: Number(SMTP_PORT) || 587,
+    port,
+    secure: SMTP_SECURE ? SMTP_SECURE === 'true' : port === 465,
     auth: { user: SMTP_USER, pass: SMTP_PASS },
   });
 }
 
 async function main() {
-  const seguidos = db.prepare('SELECT producto_id, dispositivo_token, producto_nombre, ultimo_precio FROM seguidos').all();
+  const seguidos = db
+    .prepare('SELECT producto_id, dispositivo_token, producto_nombre, ultimo_precio, precio_objetivo FROM seguidos WHERE dispositivo_token != ?')
+    .all('legacy');
   if (!seguidos.length) {
     console.log('No hay productos seguidos - nada que chequear.');
-    return;
+    return { bajas: 0, avisados: 0, errores: 0 };
   }
 
+  const ids = [...new Set(seguidos.map((s) => s.producto_id))];
+  const mejores = mejoresPreciosVigentes(ids);
   const conPrecioActual = seguidos.map((s) => {
-    const mejor = mejorPrecioDeHoy(s.producto_id);
-    return {
-      producto_id: s.producto_id,
-      dispositivo_token: s.dispositivo_token,
-      producto_nombre: s.producto_nombre,
-      ultimo_precio: s.ultimo_precio,
-      precio_actual: mejor ? mejor.precio : null,
-      cadena: mejor ? mejor.cadena : null,
-      direccion: mejor ? mejor.direccion : null,
-    };
+    const m = mejores[s.producto_id];
+    return { ...s, precio_actual: m ? m.precio : null, cadena: m ? m.cadena : null, direccion: m ? m.direccion : null };
   });
 
-  const bajas = detectarBajas(conPrecioActual);
-  console.log(`${seguidos.length} producto(s) seguido(s) (todos los dispositivos), ${bajas.length} bajó/bajaron de precio hoy.`);
+  const minBajaPct = Number(process.env.ALERTA_MIN_BAJA_PCT) || 0;
+  const bajas = detectarBajas(conPrecioActual, { minBajaPct });
+  console.log(`${seguidos.length} seguimiento(s), ${ids.length} producto(s) distinto(s), ${bajas.length} alerta(s) para mandar.`);
 
   const transporter = crearTransporter();
   const { SMTP_FROM, SMTP_USER, TELEGRAM_BOT_TOKEN } = process.env;
+  const urlApp = (process.env.PUBLIC_URL || '').replace(/\/$/, '') || null;
+  const getDispositivo = db.prepare('SELECT email, telegram_chat_id FROM dispositivos WHERE token = ?');
 
+  let avisados = 0;
+  let errores = 0;
   for (const [token, bajasDelDispositivo] of Object.entries(agruparBajasPorDispositivo(bajas))) {
-    const dispositivo = db.prepare('SELECT email, telegram_chat_id FROM dispositivos WHERE token = ?').get(token);
+    const dispositivo = getDispositivo.get(token);
     let avisado = false;
 
     if (transporter && dispositivo?.email) {
-      await enviarAlertaBajas(transporter, { from: SMTP_FROM || SMTP_USER, to: dispositivo.email }, bajasDelDispositivo);
-      console.log(`Mail de alerta enviado a ${dispositivo.email} (${bajasDelDispositivo.length} baja(s)).`);
-      avisado = true;
+      try {
+        const urlBaja = urlApp ? `${urlApp}/api/baja?t=${encodeURIComponent(token)}` : null;
+        await enviarAlertaBajas(transporter, { from: SMTP_FROM || SMTP_USER, to: dispositivo.email, urlApp, urlBaja }, bajasDelDispositivo);
+        console.log(`Mail enviado a ${dispositivo.email.replace(/(.).*@/, '$1***@')} (${bajasDelDispositivo.length}).`);
+        avisado = true;
+      } catch (err) {
+        errores++;
+        console.error(`No pude mandar el mail del dispositivo ${token.slice(0, 8)}…: ${err.message}`);
+      }
     }
     if (TELEGRAM_BOT_TOKEN && dispositivo?.telegram_chat_id) {
-      await enviarAlertaTelegram(enviarMensajeTelegram, dispositivo.telegram_chat_id, bajasDelDispositivo);
-      console.log(`Mensaje de Telegram enviado a chat ${dispositivo.telegram_chat_id} (${bajasDelDispositivo.length} baja(s)).`);
-      avisado = true;
+      try {
+        await enviarAlertaTelegram(enviarMensajeTelegram, dispositivo.telegram_chat_id, bajasDelDispositivo);
+        console.log(`Telegram enviado a chat ${dispositivo.telegram_chat_id} (${bajasDelDispositivo.length}).`);
+        avisado = true;
+      } catch (err) {
+        errores++;
+        console.error(`No pude mandar el Telegram del dispositivo ${token.slice(0, 8)}…: ${err.message}`);
+      }
     }
-    if (!avisado) {
-      console.log(`[dry-run] Dispositivo ${token}: sin ningún canal disponible (mail/Telegram configurados y vinculados) - no se avisa. Bajas:`);
+    if (avisado) avisados++;
+    else {
+      console.log(`[dry-run] Dispositivo ${token.slice(0, 8)}…: sin canal disponible. Bajas:`);
       console.log(formatearCuerpo(bajasDelDispositivo));
     }
   }
 
-  // Actualiza el precio "último visto" de TODOS los seguidos chequeados hoy
-  // (bajaron o no) - la próxima alerta compara contra el precio de hoy, no
-  // contra el precio original de cuando se empezó a seguir el producto.
+  // Actualiza el "último precio visto" de todos los seguidos con dato hoy.
   const update = db.prepare('UPDATE seguidos SET ultimo_precio = ? WHERE producto_id = ? AND dispositivo_token = ?');
-  const tx = db.transaction((rows) => {
-    for (const r of rows) {
-      if (r.precio_actual != null) update.run(r.precio_actual, r.producto_id, r.dispositivo_token);
-    }
-  });
-  tx(conPrecioActual);
+  db.transaction((rows) => {
+    for (const r of rows) if (r.precio_actual != null) update.run(r.precio_actual, r.producto_id, r.dispositivo_token);
+  })(conPrecioActual);
+
+  if (transporter) transporter.close();
+  return { bajas: bajas.length, avisados, errores };
 }
 
-main().catch((err) => {
-  console.error('Error chequeando alertas:', err);
-  process.exit(1);
-});
+if (require.main === module) {
+  main()
+    .then(() => process.exit(0))
+    .catch((err) => {
+      console.error('Error chequeando alertas:', err);
+      process.exit(1);
+    });
+}
+
+module.exports = { main, mejoresPreciosVigentes };

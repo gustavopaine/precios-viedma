@@ -12,6 +12,9 @@ primary_region = "gru" # São Paulo - la región de Fly.io más cercana a Viedma
   # local (ver index.js), solo acá en el server desplegado.
   ENABLE_SCHEDULER = "true"
   DB_PATH = "/data/precios.db"
+  NODE_ENV = "production"
+  # URL pública: se usa en los mails de alerta (link a la app y para darse de baja).
+  # PUBLIC_URL = "https://precios-viedma.fly.dev"
 
 [mounts]
   source = "precios_viedma_data"
@@ -29,8 +32,17 @@ primary_region = "gru" # São Paulo - la región de Fly.io más cercana a Viedma
   # shared-cpu-1x pequeñas).
   min_machines_running = 1
 
+  [[http_service.checks]]
+    grace_period = "20s"
+    interval = "30s"
+    method = "GET"
+    path = "/healthz"
+    timeout = "5s"
+
 [[vm]]
   size = "shared-cpu-1x"
+  # El sync ahora procesa los zips de SEPA en streaming (no los carga
+  # enteros en memoria), así que 256mb debería alcanzar.
   # 256mb (el tamaño más chico/barato) para arrancar. El sync se quedó sin
   # memoria localmente hoy (ver ROADMAP Fase 7), pero fue con la PC ya
   # usando >7GB de 8GB por otras apps (Firefox, VS Code, etc.) - en una VM

@@ -119,3 +119,34 @@ test('enviarAlertaTelegram no manda nada si no hay bajas', async () => {
   assert.equal(r.enviado, false);
   assert.equal(llamado, false);
 });
+
+test('precio objetivo: alerta cuando el precio llega al objetivo por primera vez', () => {
+  const r = detectarBajas([
+    { producto_id: 'P1', producto_nombre: 'YERBA', ultimo_precio: 5000, precio_actual: 5000, precio_objetivo: 5200, cadena: 'A', direccion: 'X' },
+    { producto_id: 'P2', producto_nombre: 'CAFE', ultimo_precio: 6000, precio_actual: 5900, precio_objetivo: 5500, cadena: 'A', direccion: 'X', dispositivo_token: 't' },
+  ], { minBajaPct: 5 });
+  // P1: ya estaba por debajo del objetivo ayer -> no repite. P2: bajó 1.7% (< 5%) y no llegó al objetivo -> nada.
+  assert.equal(r.length, 0);
+
+  const r2 = detectarBajas([{ producto_id: 'P3', producto_nombre: 'LECHE', ultimo_precio: 1500, precio_actual: 1390, precio_objetivo: 1400, cadena: 'A', direccion: 'X' }]);
+  assert.equal(r2.length, 1);
+  assert.equal(r2[0].objetivo_alcanzado, true);
+  assert.match(formatearCuerpo(r2), /objetivo/);
+});
+
+test('minBajaPct filtra bajas chicas', () => {
+  const s = [{ producto_id: 'P1', producto_nombre: 'X', ultimo_precio: 100, precio_actual: 99, cadena: 'A', direccion: 'B' }];
+  assert.equal(detectarBajas(s, { minBajaPct: 2 }).length, 0);
+  assert.equal(detectarBajas(s, { minBajaPct: 0 }).length, 1);
+});
+
+test('el mail HTML escapa nombres de producto (sin inyección de HTML)', async () => {
+  const llamadas = [];
+  const t = { sendMail: async (o) => llamadas.push(o) };
+  await enviarAlertaBajas(t, { from: 'a@b.c', to: 'c@d.e', urlApp: 'https://x.app', urlBaja: 'https://x.app/api/baja?t=abc' }, [
+    { producto_id: 'P1', producto_nombre: '<script>x</script>', precio_anterior: 100, precio_nuevo: 80, bajaPct: 20, cadena: 'A', direccion: 'B' },
+  ]);
+  assert.doesNotMatch(llamadas[0].html, /<script>/);
+  assert.match(llamadas[0].html, /Dejar de recibir avisos/);
+  assert.match(llamadas[0].text, /api\/baja/);
+});

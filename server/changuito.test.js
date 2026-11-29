@@ -79,3 +79,18 @@ test('lista vacía de filas da totales vacíos sin tirar error', () => {
   assert.equal(r.dividido.total, 0);
   assert.deepEqual(r.dividido.faltantes, ['P1', 'P2']);
 });
+
+test('cantidades: multiplica el precio por la cantidad en totales y dividido', () => {
+  const r = calcularChanguito(filas3x3, ['P1', 'P2'], { P1: 3, P2: 1 });
+  const sucC = r.totales.find((t) => t.direccion === 'Suc C');
+  assert.equal(sucC.total, 120 * 3 + 180);
+  assert.equal(r.dividido.total, 90 * 3 + 180); // P1@B x3 + P2@C
+  assert.equal(r.dividido.paradas, 2);
+});
+
+test('cantidades inválidas o ausentes cuentan como 1', () => {
+  const r = calcularChanguito(filas3x3, ['P1'], { P1: 'abc' });
+  assert.equal(r.dividido.total, 90);
+  const r2 = calcularChanguito(filas3x3, ['P1'], { P1: -2 });
+  assert.equal(r2.dividido.total, 90);
+});

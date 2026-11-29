@@ -12,11 +12,15 @@
 // bandera persistente - sobrevive reinicios del proceso.
 const { execFile } = require('child_process');
 const path = require('path');
+const fetch = require('node-fetch');
 const db = require('./db');
 
-const HORA_UTC_OBJETIVO = 11; // ~08:00 Viedma (UTC-3), igual que el cron viejo de Actions
-const HORA_UTC_ALERTA_ATRASO = 15; // 4hs de margen antes de avisar que el sync no corrió (Fase 16)
-const CHEQUEO_CADA_MS = 60 * 60 * 1000;
+const HORA_UTC_OBJETIVO = Number(process.env.SYNC_HORA_UTC) || 11; // ~08:00 Viedma (UTC-3)
+const HORA_UTC_ALERTA_ATRASO = Math.min(HORA_UTC_OBJETIVO + 4, 23); // margen antes de avisar que el sync no corrió
+const CHEQUEO_CADA_MS = 15 * 60 * 1000; // cada 15 min (antes 1h): reintenta antes si SEPA publica tarde
+const TIMEOUT_SCRIPT_MS = 50 * 60 * 1000;
+let corriendo = false; // evita dos syncs simultáneos si uno tarda más que el intervalo
+let intervalo = null;
 // sync_runs ya se crea en db.js (también la usa Fase 16 para detectar atrasos)
 
 function hoyUTC() {
@@ -37,7 +41,8 @@ function marcarCorridoHoy() {
 // tampoco se dispararía nunca porque yaCorrioHoy() diría que sí corrió).
 function correrScript(script) {
   return new Promise((resolve) => {
-    execFile('node', [path.join(__dirname, script)], { cwd: path.join(__dirname, '..') }, (err, stdout, stderr) => {
+    const opciones = { cwd: path.join(__dirname, '..'), maxBuffer: 20 * 1024 * 1024, timeout: TIMEOUT_SCRIPT_MS, env: process.env };
+    execFile(process.execPath, [path.join(__dirname, script)], opciones, (err, stdout, stderr) => {
       if (stdout) console.log(stdout.trim());
       if (stderr) console.error(stderr.trim());
       if (err) console.error(`[scheduler] ${script} terminó con error:`, err.message);
@@ -72,11 +77,20 @@ async function avisarSiAtrasado() {
 }
 
 async function chequearYCorrer() {
-  if (yaCorrioHoy()) return;
-  if (new Date().getUTCHours() < HORA_UTC_OBJETIVO) {
-    await avisarSiAtrasado(); // no-op salvo que ya sea tarde (avisarSiAtrasado chequea su propia hora)
-    return;
+  if (corriendo) return;
+  corriendo = true;
+  try {
+    await chequearYCorrerSinLock();
+  } catch (err) {
+    console.error('[scheduler] Error inesperado:', err);
+  } finally {
+    corriendo = false;
   }
+}
+
+async function chequearYCorrerSinLock() {
+  if (yaCorrioHoy()) return;
+  if (new Date().getUTCHours() < HORA_UTC_OBJETIVO) return;
 
   console.log('[scheduler] Corriendo sync diario...');
   const syncOk = await correrScript('sync.js');
@@ -91,9 +105,15 @@ async function chequearYCorrer() {
 }
 
 function iniciar() {
-  chequearYCorrer(); // por si el proceso arrancó después de la hora objetivo y hoy todavía no corrió
-  setInterval(chequearYCorrer, CHEQUEO_CADA_MS);
-  console.log('[scheduler] Activado - chequea cada hora si corresponde sincronizar.');
+  // Pequeña demora para no competir con el arranque del server.
+  setTimeout(chequearYCorrer, 30_000).unref();
+  intervalo = setInterval(chequearYCorrer, CHEQUEO_CADA_MS);
+  console.log(`[scheduler] Activado - sync diario desde las ${HORA_UTC_OBJETIVO}:00 UTC, chequeo cada 15 min.`);
 }
 
-module.exports = { iniciar, yaCorrioHoy, marcarCorridoHoy };
+function detener() {
+  if (intervalo) clearInterval(intervalo);
+  intervalo = null;
+}
+
+module.exports = { iniciar, detener, yaCorrioHoy, marcarCorridoHoy };

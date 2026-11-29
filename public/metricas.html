@@ -1,41 +1,31 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es-AR">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Métricas — Precios Viedma</title>
-<link rel="stylesheet" href="style.css" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex" />
+<title>Métricas · Precios Viedma</title>
+<link rel="stylesheet" href="/css/app.css" />
+<script src="/js/tema.js"></script>
 </head>
-<body>
-  <header>
-    <h1>📈 Métricas de uso</h1>
-    <p>Uso anónimo y agregado (sin trackear personas) - Fase 16 del ROADMAP.</p>
-  </header>
-
-  <main class="canasta-main">
-    <section class="canasta-tabla-section">
-      <h2>Eventos por día</h2>
-      <div class="tabla-scroll">
-        <table id="tabla-dias" class="tabla-canasta">
-          <thead><tr><th>Fecha</th><th>Búsquedas</th><th>Changuito</th><th>Vistas de canasta</th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
-      <p id="sin-datos-dias" class="vacio" hidden>Todavía no hay eventos registrados.</p>
-    </section>
-
-    <section class="canasta-tabla-section">
-      <h2>Términos más buscados</h2>
-      <div class="tabla-scroll">
-        <table id="tabla-terminos" class="tabla-canasta">
-          <thead><tr><th>Término</th><th>Veces</th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
-      <p id="sin-datos-terminos" class="vacio" hidden>Todavía no hay búsquedas registradas.</p>
-    </section>
+<body class="sin-tabs">
+  <header class="topbar"><a class="marca" href="/"><img src="/icons/icon.svg" alt="" width="32" height="32" /><span>Precios Viedma</span></a></header>
+  <main>
+    <h1>Métricas de uso</h1>
+    <p class="bajada">Conteos anónimos y agregados de los últimos 90 días. No se guarda quién hizo qué.</p>
+    <form id="form-token" class="form-linea" hidden>
+      <label for="token">Clave de métricas</label>
+      <div class="campo-con-boton"><input id="token" type="password" autocomplete="current-password" /><button class="btn" type="submit">Ver métricas</button></div>
+      <p id="error" class="ayuda"></p>
+    </form>
+    <div id="contenido-metricas" hidden>
+      <div id="totales" class="canasta-resumen"></div>
+      <h2 class="titulo-chico">Por día</h2>
+      <div class="tabla-scroll"><table class="tabla" id="tabla-dias"><thead><tr><th>Fecha</th><th class="num">Búsquedas</th><th class="num">Fichas</th><th class="num">Changuito</th><th class="num">Seguir</th><th class="num">Canasta</th></tr></thead><tbody></tbody></table></div>
+      <h2 class="titulo-chico">Lo más buscado</h2>
+      <div class="tabla-scroll"><table class="tabla" id="tabla-terminos"><thead><tr><th>Término</th><th class="num">Veces</th></tr></thead><tbody></tbody></table></div>
+    </div>
   </main>
-
-  <script src="metricas-page.js"></script>
+  <script type="module" src="/js/metricas.js"></script>
 </body>
 </html>

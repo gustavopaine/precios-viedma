@@ -45,3 +45,22 @@ test('usa el mejor precio (promo si es menor) al sumar', () => {
 test('sin filas, devuelve una serie vacía sin tirar error', () => {
   assert.deepEqual(calcularCostoCanasta([], ['P1', 'P2']), []);
 });
+
+const { calcularCanastaComparable, variacionPorCadena } = require('./canasta');
+
+test('canasta comparable: usa solo productos presentes en todas las cadenas ese día', () => {
+  const r = calcularCanastaComparable(filas, ['P1', 'P2']);
+  // 2026-09-08: A tiene P1,P2; B solo P1 -> comparable solo P1
+  const a = r.find((x) => x.fecha === '2026-09-08' && x.cadena === 'A');
+  const b = r.find((x) => x.fecha === '2026-09-08' && x.cadena === 'B');
+  assert.equal(a.total, 100);
+  assert.equal(b.total, 90);
+  assert.equal(a.comunes, 1);
+});
+
+test('variacionPorCadena compara primer y último total con igual cobertura', () => {
+  const serie = calcularCostoCanasta(filas, ['P1', 'P2']);
+  const v = variacionPorCadena(serie);
+  const a = v.find((x) => x.cadena === 'A');
+  assert.equal(Math.round(a.variacion_pct * 10) / 10, 16.7); // 150 -> 175
+});

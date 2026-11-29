@@ -1,6 +1,6 @@
 {
   "name": "precios-viedma",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "description": "Comparador de precios de supermercados en Viedma (SEPA / Precios Claros)",
   "license": "MIT",
   "main": "server/index.js",
@@ -10,15 +10,25 @@
     "sync": "node server/sync.js",
     "backfill-rubro": "node server/backfill-rubro.js",
     "check-alertas": "node server/check-alertas.js",
-    "test": "node --test server/rubro.test.js server/changuito.test.js server/alertas.test.js server/sync.test.js server/canasta.test.js server/metricas.test.js"
+    "test": "node --test --test-concurrency=1 server/alertas.test.js server/canasta.test.js server/changuito.test.js server/metricas.test.js server/precio.test.js server/rubro.test.js server/sync.test.js test/api.test.js ",
+    "demo": "node scripts/demo.js",
+    "start:demo": "node -e \"process.env.DB_PATH=require('path').resolve('demo.db');require('./server/index.js')\""
   },
   "dependencies": {
-    "adm-zip": "^0.5.14",
     "better-sqlite3": "^11.3.0",
+    "compression": "^1.8.2",
     "csv-parse": "^5.5.6",
     "dotenv": "^17.4.2",
     "express": "^4.19.2",
+    "helmet": "^8.3.0",
     "node-fetch": "^2.7.0",
-    "nodemailer": "^10.0.1"
+    "nodemailer": "^10.0.1",
+    "yauzl": "^3.4.0"
+  },
+  "devDependencies": {
+    "adm-zip": "^0.5.14"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }

@@ -1,94 +1,207 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es-AR">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Precios Viedma — Comparador de supermercados</title>
-<link rel="stylesheet" href="style.css" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Precios Viedma · Compará precios de supermercados</title>
+<meta name="description" content="Compará precios de Changomás, Cooperativa Obrera, La Anónima y Diarco en Viedma con datos oficiales de SEPA. Armá tu changuito y enterate cuando algo baja." />
+<link rel="preload" href="/fonts/barlow-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="stylesheet" href="/css/app.css" />
 <link rel="manifest" href="/manifest.json" />
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
-<meta name="theme-color" content="#1a8f4c" />
+<link rel="apple-touch-icon" href="/icons/icon-192.png" />
+<meta name="theme-color" content="#15233F" />
+<meta property="og:title" content="Precios Viedma" />
+<meta property="og:description" content="Dónde está más barato hoy en Viedma, con datos oficiales de SEPA." />
+<script src="/js/tema.js"></script>
 </head>
 <body>
-  <header>
-    <h1>🛒 Precios Viedma</h1>
-    <p>Compará precios entre Changomás, Cooperativa Obrera, La Anónima y Diarco.</p>
-    <p id="estado" class="estado"></p>
-    <p class="estado"><a href="/canasta.html">📊 Ver índice de precios (canasta básica)</a></p>
-    <div class="mail-dispositivo">
-      <label for="mail-dispositivo">📧 Tu mail para avisos de baja de precio (opcional):</label>
-      <div class="mail-dispositivo-fila">
-        <input type="email" id="mail-dispositivo" placeholder="tu@mail.com" />
-        <button id="mail-dispositivo-guardar" type="button">Guardar</button>
-        <span id="mail-dispositivo-estado" class="mail-dispositivo-ok"></span>
-      </div>
-      <a id="telegram-link" class="telegram-link" href="#" target="_blank" rel="noopener" hidden>💬 Vincular Telegram para avisos</a>
-      <span id="telegram-vinculado" class="mail-dispositivo-ok" hidden>✓ Telegram vinculado</span>
-    </div>
+  <a class="saltar" href="#contenido">Saltar al contenido</a>
+
+  <header class="topbar">
+    <a class="marca" href="#/buscar" aria-label="Precios Viedma, inicio">
+      <img src="/icons/icon.svg" alt="" width="32" height="32" />
+      <span>Precios Viedma</span>
+    </a>
+    <p id="estado" class="estado" aria-live="polite"></p>
+    <nav class="tabs" aria-label="Secciones">
+      <a href="#/buscar" data-vista="buscar"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><span>Buscar</span></a>
+      <a href="#/ofertas" data-vista="ofertas"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/></svg><span>Ofertas</span></a>
+      <a href="#/changuito" data-vista="changuito"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h3l2.5 11h10L21 7H7"/><circle cx="10" cy="19.5" r="1.5"/><circle cx="17" cy="19.5" r="1.5"/></svg><span>Changuito</span><b id="badge-changuito" class="badge" hidden></b></a>
+      <a href="#/seguidos" data-vista="seguidos"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span>Avisos</span></a>
+      <a href="#/info" data-vista="info"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg><span>Más</span></a>
+    </nav>
   </header>
 
-  <div id="alerta-sin-datos" class="alerta" role="alert" hidden>
-    <strong>Todavía no hay precios cargados.</strong>
-    <p>Corré <code>npm run sync</code> en el servidor para descargar los precios del día desde SEPA.</p>
-  </div>
+  <div id="sin-conexion" class="aviso-conexion" hidden>Sin conexión. Lo que ves puede no estar actualizado.</div>
 
-  <main>
-    <section id="ofertas-destacadas" class="ofertas-section" hidden>
-      <h2>🔥 Ofertas destacadas</h2>
-      <div id="ofertas-lista" class="ofertas-lista"></div>
+  <main id="contenido" tabindex="-1">
+    <!-- BUSCAR -->
+    <section id="vista-buscar" class="vista" aria-labelledby="t-buscar">
+      <div class="hero">
+        <h1 id="t-buscar">¿Dónde está más barato hoy?</h1>
+        <p class="bajada">Precios oficiales de los supermercados de Viedma, actualizados todos los días.</p>
+        <form id="form-busqueda" class="buscador" role="search">
+          <label for="q" class="sr-only">Buscar producto o código de barras</label>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+          <input id="q" type="search" autocomplete="off" enterkeyhint="search" placeholder="Yerba, leche, aceite… o código de barras" />
+          <button id="btn-escanear" type="button" class="btn-icono" aria-label="Escanear código de barras" title="Escanear código de barras" hidden>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M8 8v8M11 8v8M14 8v8M17 8v8"/></svg>
+          </button>
+        </form>
+        <div id="sugerencias" class="sugerencias" aria-label="Búsquedas rápidas"></div>
+      </div>
+
+      <div id="controles" class="controles" hidden>
+        <div class="fila-controles">
+          <p id="conteo" class="conteo" aria-live="polite"></p>
+          <label class="orden">Ordenar
+            <select id="orden">
+              <option value="relevancia">Más relevantes</option>
+              <option value="precio">Más baratos</option>
+              <option value="ahorro">Mayor diferencia entre súper</option>
+              <option value="nombre">Nombre A–Z</option>
+            </select>
+          </label>
+        </div>
+        <div class="chips" id="chips-cadenas" role="group" aria-label="Supermercados"></div>
+        <div class="chips" id="chips-rubros" role="group" aria-label="Rubros"></div>
+      </div>
+
+      <div id="resultados" class="resultados"></div>
+      <button id="cargar-mas" type="button" class="btn btn-secundario btn-ancho" hidden>Ver más productos</button>
+
+      <section id="portada" class="portada">
+        <div class="portada-bloque">
+          <h2>Ofertas de hoy</h2>
+          <div id="portada-ofertas" class="lista-ofertas compacta"></div>
+          <a class="link-fuerte" href="#/ofertas">Ver todas las ofertas</a>
+        </div>
+        <div class="portada-bloque">
+          <h2>Índice de la canasta básica</h2>
+          <p>Cuánto cuestan 10 productos básicos en cada cadena y cómo cambia día a día.</p>
+          <a class="btn btn-secundario" href="/canasta">Ver el índice</a>
+        </div>
+      </section>
     </section>
 
-    <div class="barra-controles">
-      <div class="fila-buscadores">
-        <input id="buscador" type="text" placeholder="Buscá un producto, ej: aceite, fideos, leche..." aria-label="Buscar producto" />
-        <input id="buscador-ean" type="text" inputmode="numeric" placeholder="Código de barras (EAN)" aria-label="Buscar por código de barras" class="buscador-ean" />
-      </div>
-      <div class="barra-fila2">
-        <span id="fecha-sticky" class="fecha-sticky"></span>
-        <fieldset class="filtro-cadenas">
-          <legend class="sr-only">Mostrar cadenas</legend>
-          <label><input type="checkbox" class="filtro-cadena" value="Changomás" checked /> Changomás</label>
-          <label><input type="checkbox" class="filtro-cadena" value="Cooperativa Obrera" checked /> Coop. Obrera</label>
-          <label><input type="checkbox" class="filtro-cadena" value="La Anónima" checked /> La Anónima</label>
-          <label><input type="checkbox" class="filtro-cadena" value="Diarco" checked /> Diarco</label>
-        </fieldset>
-      </div>
-      <div class="barra-fila3">
-        <fieldset class="filtro-rubros">
-          <legend class="sr-only">Mostrar rubros</legend>
-          <label><input type="checkbox" class="filtro-rubro" value="Almacén" checked /> Almacén</label>
-          <label><input type="checkbox" class="filtro-rubro" value="Limpieza" checked /> Limpieza</label>
-          <label><input type="checkbox" class="filtro-rubro" value="Higiene y Perfumería" checked /> Higiene</label>
-          <label><input type="checkbox" class="filtro-rubro" value="Electrodomésticos" checked /> Electro</label>
-          <label><input type="checkbox" class="filtro-rubro" value="Construcción" checked /> Construcción</label>
-        </fieldset>
-      </div>
-    </div>
+    <!-- OFERTAS -->
+    <section id="vista-ofertas" class="vista" aria-labelledby="t-ofertas" hidden>
+      <h1 id="t-ofertas">Ofertas de hoy</h1>
+      <p class="bajada">Promos vigentes, ordenadas por descuento sobre el precio de lista.</p>
+      <div class="chips" id="chips-ofertas" role="group" aria-label="Filtrar ofertas por supermercado"></div>
+      <div id="lista-ofertas" class="lista-ofertas"></div>
+    </section>
 
-    <div id="resultados"></div>
+    <!-- CHANGUITO -->
+    <section id="vista-changuito" class="vista" aria-labelledby="t-changuito" hidden>
+      <h1 id="t-changuito">Tu changuito</h1>
+      <p class="bajada">Sumá productos desde la búsqueda y mirá cuánto sale en cada supermercado.</p>
+      <div id="changuito-vacio" class="vacio-grande">
+        <p>Todavía no agregaste nada.</p>
+        <a class="btn" href="#/buscar">Buscar productos</a>
+      </div>
+      <div id="changuito-contenido" class="changuito" hidden>
+        <div class="changuito-lista">
+          <ul id="changuito-items" class="items"></ul>
+          <div class="acciones-fila">
+            <button type="button" id="ch-compartir" class="btn btn-secundario">Compartir lista</button>
+            <button type="button" id="ch-copiar" class="btn btn-secundario">Copiar como texto</button>
+            <button type="button" id="ch-vaciar" class="btn btn-texto">Vaciar</button>
+          </div>
+        </div>
+        <div id="changuito-resultado" class="changuito-resultado" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- SEGUIDOS / AVISOS -->
+    <section id="vista-seguidos" class="vista" aria-labelledby="t-seguidos" hidden>
+      <h1 id="t-seguidos">Avisos de precio</h1>
+      <p class="bajada">Te avisamos cuando baja algo que seguís, o cuando llega al precio que quieras pagar.</p>
+
+      <div class="canales">
+        <h2>Cómo te avisamos</h2>
+        <form id="form-mail" class="form-linea" novalidate>
+          <label for="mail">Mail</label>
+          <div class="campo-con-boton">
+            <input id="mail" type="email" autocomplete="email" placeholder="tu@mail.com" />
+            <button type="submit" class="btn">Guardar mail</button>
+          </div>
+          <p id="mail-ayuda" class="ayuda"></p>
+        </form>
+        <div id="canal-telegram" class="canal-telegram" hidden>
+          <span id="telegram-estado"></span>
+          <a id="telegram-link" class="btn btn-secundario" href="#" target="_blank" rel="noopener">Vincular Telegram</a>
+          <button id="telegram-desvincular" type="button" class="btn btn-texto" hidden>Desvincular</button>
+        </div>
+      </div>
+
+      <h2 class="titulo-lista">Productos que seguís</h2>
+      <div id="seguidos-vacio" class="vacio-grande" hidden>
+        <p>No seguís ningún producto. Tocá la campanita en cualquier resultado de búsqueda.</p>
+      </div>
+      <ul id="lista-seguidos" class="lista-seguidos"></ul>
+    </section>
+
+    <!-- INFO -->
+    <section id="vista-info" class="vista prosa" aria-labelledby="t-info" hidden>
+      <h1 id="t-info">Sobre los datos</h1>
+      <p>Los precios salen del <strong>SEPA</strong> (Sistema Electrónico de Publicidad de Precios Argentinos), que las cadenas están obligadas a informar al Gobierno Nacional cada día. Se publican en <a href="https://datos.produccion.gob.ar/dataset/sepa-precios" target="_blank" rel="noopener">datos.produccion.gob.ar</a>.</p>
+      <p>El precio que mostramos es el más bajo que se puede pagar ese día: el de lista o una promo, si la hay. Algunas promos tienen condiciones (llevar 2, pagar con cierta tarjeta); cuando la cadena las informa, las mostramos debajo del precio.</p>
+
+      <h2>Sucursales</h2>
+      <table class="tabla" id="tabla-sucursales">
+        <thead><tr><th scope="col">Sucursal</th><th scope="col">Último dato</th><th scope="col" class="num">Productos</th></tr></thead>
+        <tbody></tbody>
+      </table>
+
+      <h2>Preferencias</h2>
+      <div class="preferencias">
+        <label for="tema">Apariencia</label>
+        <select id="tema">
+          <option value="auto">Como el sistema</option>
+          <option value="claro">Clara</option>
+          <option value="oscuro">Oscura</option>
+        </select>
+      </div>
+      <p id="instalar-ayuda" class="ayuda">Podés instalar la app en tu celular desde el menú del navegador: «Agregar a pantalla de inicio».</p>
+      <button id="btn-instalar" type="button" class="btn" hidden>Instalar la app</button>
+
+      <h2>Privacidad</h2>
+      <p>No hay cuentas ni contraseñas. Tu changuito queda guardado solo en este dispositivo. Si dejás un mail o vinculás Telegram, lo usamos únicamente para mandarte los avisos que pediste, y podés sacarlo cuando quieras.</p>
+      <p><a href="/canasta">Índice de precios de la canasta básica</a></p>
+    </section>
   </main>
 
-  <div id="changuito-bar" class="changuito-bar" hidden>
-    <span id="changuito-count"></span>
-    <div class="changuito-bar-botones">
-      <button id="changuito-ver" type="button">Ver total por supermercado</button>
-      <button id="changuito-vaciar" type="button" class="btn-secundario">Vaciar</button>
-    </div>
-  </div>
+  <footer class="pie">
+    <p>Datos oficiales de SEPA (Secretaría de Comercio), informados por cada cadena. Verificá el precio en góndola antes de comprar.</p>
+  </footer>
 
-  <div id="changuito-modal" class="modal-overlay" hidden>
-    <div class="modal" role="dialog" aria-label="Changuito ideal">
-      <div class="modal-header">
-        <h2>🛒 Tu changuito en cada supermercado</h2>
-        <button id="changuito-cerrar" type="button" class="btn-cerrar" aria-label="Cerrar">✕</button>
+  <!-- Ficha de producto -->
+  <dialog id="ficha" class="hoja" aria-labelledby="ficha-titulo">
+    <div class="hoja-cabecera">
+      <div>
+        <h2 id="ficha-titulo"></h2>
+        <p id="ficha-sub" class="sub"></p>
       </div>
-      <div id="changuito-items" class="changuito-items"></div>
-      <div id="changuito-totales" class="changuito-totales"></div>
+      <button type="button" class="btn-icono" data-cerrar aria-label="Cerrar"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
-  </div>
+    <div id="ficha-cuerpo" class="hoja-cuerpo"></div>
+  </dialog>
 
-  <script src="dispositivo.js"></script>
-  <script src="app.js"></script>
-  <script src="sw-register.js"></script>
+  <!-- Escáner -->
+  <dialog id="escaner" class="hoja hoja-escaner" aria-label="Escanear código de barras">
+    <div class="hoja-cabecera">
+      <h2>Apuntá al código de barras</h2>
+      <button type="button" class="btn-icono" data-cerrar aria-label="Cerrar"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div class="visor"><video id="video-escaner" playsinline muted></video><div class="mira" aria-hidden="true"></div></div>
+    <p id="escaner-estado" class="ayuda" aria-live="polite"></p>
+  </dialog>
+
+  <div id="toasts" class="toasts" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="/js/app.js"></script>
+  <script src="/js/sw-register.js" defer></script>
 </body>
 </html>

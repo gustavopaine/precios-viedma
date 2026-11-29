@@ -9,3 +9,8 @@ precios.db
 
 # Caché local de la herramienta de análisis /graphify - no es código fuente.
 graphify-out/
+
+# Datos de ejemplo (npm run demo)
+demo.db
+demo.db-*
+precios.db-*

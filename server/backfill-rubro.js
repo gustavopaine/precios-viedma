@@ -3,6 +3,7 @@
 // sincronizados antes de que existiera esta columna (o si el clasificador
 // de server/rubro.js mejora más adelante) se quedan con `rubro` viejo/nulo
 // hasta correr esto a mano.
+require('dotenv').config();
 const db = require('./db');
 const { clasificarRubro } = require('./rubro');
 
