@@ -88,14 +88,14 @@ code { font-size: 0.9em; background: var(--linea); padding: 0.05em 0.35em; borde
 /* Pestañas: abajo en el celu, arriba en pantallas anchas */
 .tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid; grid-template-columns: repeat(6, 1fr);
   height: calc(var(--alto-tabbar) + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
   background: var(--superficie); border-top: 1px solid var(--linea);
 }
 .tabs a {
   position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  text-decoration: none; font-size: 0.75rem; font-weight: 500; color: var(--tinta-3);
+  text-decoration: none; font-size: 0.7rem; font-weight: 500; color: var(--tinta-3);
 }
 .tabs svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .tabs a[aria-current='page'] { color: var(--tinta); }
@@ -106,6 +106,10 @@ code { font-size: 0.9em; background: var(--linea); padding: 0.05em 0.35em; borde
   background: var(--etiqueta); color: var(--etiqueta-tinta); font: 700 0.72rem/18px var(--f-texto); text-align: center;
 }
 
+@media (min-width: 900px) and (max-width: 1099px) {
+  .tabs a { padding: 0.45rem 0.5rem; }
+  .estado { display: none; }
+}
 @media (min-width: 900px) {
   body { padding-bottom: 0; }
   .topbar { background: color-mix(in srgb, var(--papel) 88%, transparent); backdrop-filter: blur(10px); }
@@ -412,3 +416,52 @@ dialog.hoja::backdrop { background: rgba(10, 16, 30, 0.5); }
 .tabla .mejor-celda { background: color-mix(in srgb, var(--etiqueta) 55%, transparent); font-weight: 600; }
 .fuente { color: var(--tinta-2); font-size: 0.92rem; margin-bottom: 0.5rem; }
 body.sin-tabs { padding-bottom: 0; }
+
+/* ───── Vecinos ───── */
+.btn-grande { min-height: 52px; font-size: 1.05rem; padding-inline: 1.2rem; margin-bottom: 1rem; }
+.btn-grande svg, .elegir-foto svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.buscador-chico input { padding-block: 0.7rem; font-size: 1rem; }
+#vista-vecinos .chips { margin-top: 0.75rem; }
+.lista-reportes { list-style: none; margin: 0.5rem 0 0; padding: 0; }
+.reporte { display: grid; grid-template-columns: 72px 1fr auto; gap: 0.75rem; padding: 0.9rem 0; border-top: 1px solid var(--linea); align-items: start; }
+.reporte-foto { width: 72px; height: 72px; border-radius: var(--r-chico); overflow: hidden; background: var(--linea); display: block; }
+.reporte-foto img { width: 100%; height: 100%; object-fit: cover; }
+.reporte-foto.sin-foto { background: repeating-linear-gradient(135deg, var(--linea) 0 6px, transparent 6px 12px); }
+.reporte-producto { font-weight: 600; line-height: 1.25; }
+.reporte-lugar { font-size: 0.9rem; margin-top: 0.15rem; }
+.reporte-origen { font-size: 0.8rem; color: var(--tinta-3); margin-top: 0.15rem; }
+.reporte-precio { display: flex; flex-direction: column; align-items: flex-end; }
+.reporte-precio .antes { font-size: 0.82rem; color: var(--tinta-3); }
+.reporte-votos { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.45rem; font-size: 0.85rem; }
+.pregunta-voto { color: var(--tinta-2); }
+.voto { border: 1px solid var(--linea-fuerte); background: var(--superficie); border-radius: 999px; padding: 0.2rem 0.65rem; cursor: pointer; font-size: 0.85rem; min-height: 32px; }
+.voto b { font-weight: 600; margin-left: 0.2rem; }
+.voto[aria-pressed='true'][data-voto='1'] { background: var(--ahorro); border-color: var(--ahorro); color: #fff; }
+.voto[aria-pressed='true'][data-voto='-1'] { background: var(--suba); border-color: var(--suba); color: #fff; }
+.reporte-votos .btn-texto { min-height: 0; padding: 0; font-size: 0.85rem; }
+.reporte.compacto { grid-template-columns: 56px 1fr auto; }
+.reporte.compacto .reporte-foto { width: 56px; height: 56px; }
+.seccion-vecinos { margin-top: 1.5rem; padding-top: 0.5rem; }
+.seccion-vecinos h2 { font-size: 1.35rem; margin-bottom: 0.25rem; }
+.invitar-reporte { margin-top: 1.25rem; padding: 1rem; border: 1px dashed var(--linea-fuerte); border-radius: var(--r); display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; }
+
+/* Formulario de reporte */
+.form-reporte { display: grid; gap: 1rem; }
+.foto-reporte { display: grid; gap: 0.5rem; justify-items: start; }
+#foto-preview { max-width: 100%; max-height: 260px; border-radius: var(--r-chico); border: 1px solid var(--linea); }
+.leyendo::before { content: ''; display: inline-block; width: 0.9em; height: 0.9em; margin-right: 0.45rem; vertical-align: -0.1em; border: 2px solid var(--tinta-3); border-top-color: transparent; border-radius: 50%; animation: girar 0.8s linear infinite; }
+@keyframes girar { to { transform: rotate(360deg); } }
+.ok-extraccion { color: var(--ahorro); font-weight: 500; }
+.items-extraidos { list-style: none; padding: 0; margin: 0.4rem 0 0; display: grid; gap: 0.35rem; width: 100%; }
+.item-extraido { width: 100%; display: flex; justify-content: space-between; gap: 1rem; text-align: left; border: 1px solid var(--linea-fuerte); background: var(--superficie); border-radius: var(--r-chico); padding: 0.55rem 0.7rem; cursor: pointer; }
+.item-extraido:hover { border-color: var(--tinta); }
+.campos { display: grid; gap: 0.75rem; grid-template-columns: 1fr 1fr; }
+.campo { display: grid; gap: 0.25rem; font-size: 0.9rem; font-weight: 500; min-width: 0; }
+.campo-ancho { grid-column: 1 / -1; }
+.campo input, .campo select { width: 100%; min-height: 44px; padding: 0.5rem 0.65rem; border: 1px solid var(--linea-fuerte); border-radius: var(--r-chico); background: var(--papel); font-weight: 400; }
+.campo .campo-pesos input { width: 100%; }
+.req { color: var(--suba); }
+.comercio-nuevo { border: 1px solid var(--linea-fuerte); border-radius: var(--r); padding: 0.75rem; display: grid; gap: 0.6rem; grid-template-columns: 1fr 1fr; margin: 0; }
+.comercio-nuevo legend { font-weight: 600; padding: 0 0.3rem; }
+.error-form { color: var(--suba); font-weight: 500; min-height: 1.2em; }
+@media (max-width: 520px) { .campos, .comercio-nuevo { grid-template-columns: 1fr; } }

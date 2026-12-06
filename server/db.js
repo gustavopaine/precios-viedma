@@ -118,6 +118,72 @@ agregarColumnaSiFalta('dispositivos', 'telegram_chat_id', 'TEXT');
 agregarColumnaSiFalta('dispositivos', 'actualizado_en', 'TEXT');
 agregarColumnaSiFalta('dispositivos', 'ciudades', 'TEXT'); // zona del dispositivo (ids separados por coma); null = todas
 
+// ── Precios reportados por vecinos (etapa 2) ──
+// Comercios que no informan al SEPA (ropa, ferretería, almacenes de barrio…)
+// los cargan los propios vecinos al reportar un precio.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS comercios (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL,
+    nombre_norm TEXT NOT NULL,
+    ciudad TEXT NOT NULL,
+    direccion TEXT,
+    rubro TEXT,
+    -- nombre normalizado | ciudad | dirección normalizada: evita duplicados
+    -- ("Ferretería El Tornillo" y "ferreteria el tornillo" son el mismo).
+    clave TEXT NOT NULL UNIQUE,
+    sepa INTEGER NOT NULL DEFAULT 0,
+    creado_en TEXT NOT NULL,
+    creado_por TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS reportes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    comercio_id INTEGER NOT NULL REFERENCES comercios(id),
+    producto TEXT NOT NULL,
+    busqueda TEXT NOT NULL,
+    marca TEXT,
+    presentacion TEXT,
+    rubro TEXT NOT NULL,
+    precio REAL NOT NULL,
+    precio_lista REAL,
+    codigo_barras TEXT,
+    foto TEXT,
+    fuente TEXT NOT NULL,
+    extraido_por_ia INTEGER NOT NULL DEFAULT 0,
+    dispositivo_token TEXT NOT NULL,
+    confirmaciones INTEGER NOT NULL DEFAULT 0,
+    desmentidas INTEGER NOT NULL DEFAULT 0,
+    oculto INTEGER NOT NULL DEFAULT 0,
+    creado_en TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_reportes_creado ON reportes(creado_en);
+  CREATE INDEX IF NOT EXISTS idx_reportes_comercio ON reportes(comercio_id);
+
+  CREATE TABLE IF NOT EXISTS votos_reportes (
+    reporte_id INTEGER NOT NULL REFERENCES reportes(id) ON DELETE CASCADE,
+    dispositivo_token TEXT NOT NULL,
+    voto INTEGER NOT NULL,
+    creado_en TEXT NOT NULL,
+    PRIMARY KEY (reporte_id, dispositivo_token)
+  );
+
+  -- Fotos subidas (nombre de archivo en FOTOS_DIR) y uso diario del
+  -- extractor por dispositivo, para acotar el costo de la IA.
+  CREATE TABLE IF NOT EXISTS fotos (
+    id TEXT PRIMARY KEY,
+    dispositivo_token TEXT NOT NULL,
+    bytes INTEGER NOT NULL,
+    creado_en TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS uso_extractor (
+    fecha TEXT NOT NULL,
+    dispositivo_token TEXT NOT NULL,
+    veces INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (fecha, dispositivo_token)
+  );
+`);
+
 db.exec('CREATE INDEX IF NOT EXISTS idx_precios_rubro ON precios(rubro)');
 db.exec('CREATE INDEX IF NOT EXISTS idx_seguidos_token ON seguidos(dispositivo_token)');
 // idx_precios_nombre ya no se usa (la búsqueda va por `busqueda`); se

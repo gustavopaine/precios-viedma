@@ -1,3 +1,4 @@
+import { iniciarVecinos } from './vecinos.js';
 import { esc, pesos, precioEtiqueta, pct, fechaCorta, fechaLarga, diasEntre, capitalizar, oracion, api, guardar, leer, graficoLineas } from './util.js';
 
 // ───────────────────────── Estado ─────────────────────────
@@ -128,6 +129,7 @@ function cambiarZona(zona) {
   if (estado.busqueda.q.length >= 2) buscar(true);
   if (!$('#vista-changuito').hidden) renderChanguito();
   if (!$('#vista-seguidos').hidden) renderSeguidos();
+  vecinos.alCambiarZona();
 }
 
 function guardarChanguito() {
@@ -147,7 +149,7 @@ function toast(mensaje, { accion, alAccion, tipo = '' } = {}) {
 }
 
 // ───────────────────────── Router ─────────────────────────
-const VISTAS = ['buscar', 'ofertas', 'changuito', 'seguidos', 'info'];
+const VISTAS = ['buscar', 'ofertas', 'vecinos', 'changuito', 'seguidos', 'info'];
 
 function parsearHash() {
   const h = location.hash.replace(/^#\/?/, '');
@@ -161,8 +163,9 @@ function irA(vista, { enfocar = true } = {}) {
     if (a.dataset.vista === vista) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
-  document.title = { buscar: 'Precios Viedma · Compará precios de supermercados', ofertas: 'Ofertas de hoy · Precios Viedma', changuito: 'Tu changuito · Precios Viedma', seguidos: 'Avisos de precio · Precios Viedma', info: 'Sobre los datos · Precios Viedma' }[vista];
+  document.title = { buscar: 'Precios Viedma · Compará precios de supermercados', ofertas: 'Ofertas de hoy · Precios Viedma', vecinos: 'Precios de vecinos · Precios Viedma', changuito: 'Tu changuito · Precios Viedma', seguidos: 'Avisos de precio · Precios Viedma', info: 'Sobre los datos · Precios Viedma' }[vista];
   if (vista === 'ofertas') renderOfertasVista();
+  if (vista === 'vecinos') vecinos.renderVista();
   if (vista === 'changuito') renderChanguito();
   if (vista === 'seguidos') renderSeguidos();
   if (vista === 'info') cargarSucursales();
@@ -189,7 +192,7 @@ async function cargarEstado() {
     $('#estado').innerHTML = d.fecha
       ? `Precios del <time datetime="${esc(d.fecha)}" title="${esc(fechaLarga(d.fecha))}">${esc(new Date(`${d.fecha}T12:00:00`).toLocaleDateString('es-AR', { weekday: 'short' }).replace('.', ''))} ${esc(fechaCorta(d.fecha))}</time>`
       : 'Todavía no hay precios cargados';
-    if (!d.fecha) {
+    if (!d.fecha && !estado.busqueda.q) {
       $('#resultados').innerHTML = `<div class="vacio-grande"><p><strong>Todavía no hay precios cargados.</strong></p><p>Quien administra el servidor tiene que correr <code>npm run sync</code> (o <code>npm run demo</code> para datos de ejemplo).</p></div>`;
     }
   } catch (e) {
@@ -262,7 +265,11 @@ async function buscar(reiniciar) {
     const params = new URLSearchParams({ q, orden: b.orden, offset: b.offset, limit: 30 });
     if (estado.rubro) params.set('rubro', estado.rubro);
     if (paramZona()) params.set('ciudades', paramZona());
-    const d = await api(`/api/buscar?${params}`, { signal: b.ctrl.signal });
+    const [d, dv] = await Promise.all([
+      api(`/api/buscar?${params}`, { signal: b.ctrl.signal }),
+      reiniciar ? vecinos.buscarParaBusqueda(q, b.ctrl.signal) : Promise.resolve(b.vecinos),
+    ]);
+    b.vecinos = dv;
     b.total = d.total;
     b.productos = reiniciar ? d.resultados : [...b.productos, ...d.resultados];
     renderResultados();
@@ -291,8 +298,11 @@ function renderResultados() {
     ? `${b.total} producto${b.total === 1 ? '' : 's'}${ocultos ? ` (${ocultos} oculto${ocultos === 1 ? '' : 's'} por el filtro)` : ''}`
     : '';
 
+  const seccionVecinos = b.vecinos ? vecinos.htmlSeccionBusqueda(b.vecinos, b.q) : '';
   if (!b.total) {
-    $('#resultados').innerHTML = `<div class="vacio-grande"><p>No encontramos «${esc(b.q)}».</p><p class="ayuda">Probá con menos palabras o con la marca (ej: «yerba playadito»). Si es un código de barras, revisá que tenga todos los números.</p></div>`;
+    $('#resultados').innerHTML = b.vecinos?.total
+      ? `<p class="ayuda">Ningún supermercado informa «${esc(b.q)}» al SEPA, pero hay precios reportados por vecinos:</p>${seccionVecinos}`
+      : `<div class="vacio-grande"><p>No encontramos «${esc(b.q)}».</p><p class="ayuda">Probá con menos palabras o con la marca (ej: «yerba playadito»). Si es un código de barras, revisá que tenga todos los números.</p></div>${seccionVecinos}`;
     $('#cargar-mas').hidden = true;
     return;
   }
@@ -301,6 +311,7 @@ function renderResultados() {
   } else {
     $('#resultados').innerHTML = visibles.map(htmlProducto).join('');
   }
+  if (b.productos.length >= b.total) $('#resultados').insertAdjacentHTML('beforeend', seccionVecinos);
   $('#cargar-mas').hidden = b.productos.length >= b.total;
 }
 
@@ -870,7 +881,9 @@ function enlazarEventos() {
     } else if (t.dataset.compartirProducto) {
       compartir({ titulo: capitalizar(t.dataset.nombre), texto: `${capitalizar(t.dataset.nombre)}: compará precios en Viedma`, url: `${location.origin}/#/buscar?p=${encodeURIComponent(t.dataset.compartirProducto)}` });
     } else if ('cerrar' in t.dataset) {
-      t.closest('dialog') === $('#escaner') ? cerrarEscaner() : cerrarFicha();
+      const d = t.closest('dialog');
+      if (d === $('#escaner')) cerrarEscaner();
+      else if (d === $('#ficha')) cerrarFicha();
     }
   });
 
@@ -959,6 +972,9 @@ function enlazarEventos() {
   }
 }
 
+// ───────────────────────── Vecinos ─────────────────────────
+const vecinos = iniciarVecinos({ H, conZona, paramZona, ciudadesDeZona, nombreCiudad, variasCiudades, toast });
+
 // ───────────────────────── Inicio ─────────────────────────
 async function iniciar() {
   renderSugerencias();
@@ -967,8 +983,11 @@ async function iniciar() {
   renderChipsOfertas();
   actualizarBadge();
   enlazarEventos();
+  // La config (ciudades, zonas, cadenas) llega primero: la búsqueda inicial
+  // de un link compartido la necesita para mostrar la ciudad de cada sucursal.
+  await cargarConfig();
   alCambiarHash();
-  await Promise.all([cargarConfig(), cargarEstado(), cargarSeguidos()]);
+  await Promise.all([cargarEstado(), cargarSeguidos()]);
   cargarOfertas();
   cargarCanales();
   if (estado.zona) api('/api/dispositivo/ciudades', { method: 'PUT', headers: H, body: { ciudades: estado.zona } }).catch(() => {});

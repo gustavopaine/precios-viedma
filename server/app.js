@@ -28,7 +28,7 @@ app.use(
       directives: {
         'script-src': ["'self'"],
         'style-src': ["'self'", "'unsafe-inline'"],
-        'img-src': ["'self'", 'data:'],
+        'img-src': ["'self'", 'data:', 'blob:'],
         'connect-src': ["'self'"],
         'upgrade-insecure-requests': process.env.NODE_ENV === 'production' ? [] : null,
       },
@@ -391,6 +391,9 @@ app.get('/api/canasta.csv', cachePublico(300), (req, res) => {
   const lineas = ['fecha,cadena,total,productos_disponibles,productos_canasta', ...serie.map((s) => `${s.fecha},"${s.cadena}",${s.total.toFixed(2)},${s.disponibles},${s.de}`)];
   res.type('text/csv; charset=utf-8').attachment(`canasta-${ciudades ? ciudades.join('-') : 'zona'}.csv`).send('﻿' + lineas.join('\n'));
 });
+
+// ---- Precios reportados por vecinos (etapa 2) ----
+require('./reportes').registrarRutas(app, { requiereToken, ciudadesDe, sinCache, entero, asegurarDispositivo });
 
 // ---- Métricas (protegidas con METRICAS_TOKEN si está definido) ----
 app.get('/api/metricas', sinCache, (req, res) => {

@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.2.0
+
+### Precios de vecinos
+
+- Nueva pestaña **Vecinos**: precios de ropa, ferretería, almacenes de
+  barrio y todo lo que no informa al SEPA, cargados por gente de la zona.
+- **Reportar un precio** con foto de la etiqueta, el ticket o una captura de
+  una publicación en redes o en una web. Una **IA con visión** (Claude) lee la
+  foto y precarga producto, marca, presentación y precio. De un ticket saca
+  todos los productos, y se pueden cargar uno tras otro sin volver a subir la
+  foto. El vecino siempre revisa antes de publicar.
+- Los vecinos pueden sumar **comercios nuevos**, sin duplicados aunque los
+  escriban distinto. Las 13 sucursales del SEPA ya están cargadas.
+- **Moderación al instante:** cada reporte se marca "reportado por un
+  vecino". Si 3 o más vecinos dicen que ya no está a ese precio (y son más que
+  los que lo confirman), se oculta solo. A los 60 días deja de mostrarse.
+- La **búsqueda** muestra también lo que reportaron los vecinos, y si no hay
+  nada invita a reportarlo.
+- **Privacidad:** las fotos se achican en el celular y se guardan sin
+  metadatos (sin la ubicación GPS). Se pide tapar DNI y tarjetas.
+- **Costo de la IA acotado:** 20 fotos por dispositivo por día, con el modelo
+  más barato (una fracción de centavo de dólar por foto). Sin
+  `ANTHROPIC_API_KEY`, todo funciona igual con carga manual.
+
 ## 2.1.0
 
 ### Cuatro ciudades

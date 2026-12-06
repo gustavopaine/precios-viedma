@@ -10,6 +10,9 @@ Nacional todos los días.
 
 - **Elegís tu zona** (Viedma y Patagones, o San Antonio Oeste y Las Grutas) y
   todo se filtra por ahí.
+- **Precios de vecinos** para todo lo que no está en el SEPA (ropa,
+  ferretería, almacenes de barrio): cualquiera reporta un precio con foto, una
+  IA lee la foto y los demás confirman o desmienten.
 - **Búsqueda** por nombre (varias palabras, sin importar tildes) o por código de
   barras, con **escáner con la cámara** en los celulares que lo soportan.
 - El precio más barato se marca con una etiqueta de góndola. Se muestran las promos con su
@@ -50,7 +53,7 @@ npm run start:demo  # levanta la app usando demo.db
 
 | Comando | Qué hace |
 |---|---|
-| `npm test` | 91 tests (lógica, sync contra un zip con la estructura real de SEPA, API completa) |
+| `npm test` | 96 tests (lógica, sync contra un zip con la estructura real de SEPA, API completa) |
 | `npm run sync -- --archivo sepa.zip` | Procesa un zip de SEPA ya descargado |
 | `npm run check-alertas` | Manda los avisos de baja (sin SMTP/Telegram: modo prueba, solo loguea) |
 | `npm run backfill-rubro` | Recalcula el rubro de todas las filas |
@@ -64,6 +67,7 @@ Copiá `.env.example` a `.env`. Todo es opcional; las variables más útiles:
 - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET`: avisos por Telegram.
 - `PUBLIC_URL`: la URL pública, para los links de los mails.
 - `METRICAS_TOKEN`: clave para ver `/metricas`.
+- `ANTHROPIC_API_KEY`: activa el lector de precios en fotos (opcional).
 - `SYNC_WEBHOOK_URL`: aviso a Discord/Slack cuando el sync falla o una sucursal no aparece.
 - `ALERTA_MIN_BAJA_PCT`, `MAX_ANTIGUEDAD_DIAS`, `RETENCION_DIAS`, `SYNC_HORA_UTC`, `RATE_LIMIT_POR_MINUTO`.
 

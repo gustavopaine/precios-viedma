@@ -27,6 +27,7 @@
     <nav class="tabs" aria-label="Secciones">
       <a href="#/buscar" data-vista="buscar"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><span>Buscar</span></a>
       <a href="#/ofertas" data-vista="ofertas"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/></svg><span>Ofertas</span></a>
+      <a href="#/vecinos" data-vista="vecinos"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 14.2c3 .2 5.5 2.6 5.5 5.8"/></svg><span>Vecinos</span></a>
       <a href="#/changuito" data-vista="changuito"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h3l2.5 11h10L21 7H7"/><circle cx="10" cy="19.5" r="1.5"/><circle cx="17" cy="19.5" r="1.5"/></svg><span>Changuito</span><b id="badge-changuito" class="badge" hidden></b></a>
       <a href="#/seguidos" data-vista="seguidos"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span>Avisos</span></a>
       <a href="#/info" data-vista="info"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg><span>Más</span></a>
@@ -92,6 +93,25 @@
       <p class="bajada">Promos vigentes, ordenadas por descuento sobre el precio de lista.</p>
       <div class="chips" id="chips-ofertas" role="group" aria-label="Filtrar ofertas por supermercado"></div>
       <div id="lista-ofertas" class="lista-ofertas"></div>
+    </section>
+
+    <!-- VECINOS -->
+    <section id="vista-vecinos" class="vista" aria-labelledby="t-vecinos" hidden>
+      <h1 id="t-vecinos" tabindex="-1">Precios de vecinos</h1>
+      <p class="bajada">Ropa, ferretería, almacenes de barrio y todo lo que no informa al SEPA, cargado por gente de la zona.</p>
+      <button type="button" class="btn btn-grande" data-reportar>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+        Reportar un precio
+      </button>
+      <form id="form-vecinos" class="buscador buscador-chico" role="search">
+        <label for="q-vecinos" class="sr-only">Buscar en los precios de vecinos</label>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+        <input id="q-vecinos" type="search" autocomplete="off" enterkeyhint="search" placeholder="Zapatillas, pintura, tornillos…" />
+      </form>
+      <div class="chips" id="chips-rubros-vecinos" role="group" aria-label="Rubros"></div>
+      <p id="conteo-vecinos" class="conteo" aria-live="polite"></p>
+      <ul id="lista-reportes" class="lista-reportes"></ul>
+      <button id="mas-reportes" type="button" class="btn btn-secundario btn-ancho" hidden>Ver más</button>
     </section>
 
     <!-- CHANGUITO -->
@@ -172,8 +192,10 @@
       <p id="instalar-ayuda" class="ayuda">Podés instalar la app en tu celular desde el menú del navegador: «Agregar a pantalla de inicio».</p>
       <button id="btn-instalar" type="button" class="btn" hidden>Instalar la app</button>
 
+      <h2>Precios de vecinos</h2>
+      <p>Los precios de la pestaña Vecinos los cargan personas de la zona, con foto de la etiqueta, el ticket o la publicación. Se publican al instante y se marcan como «reportado por un vecino». Si varios vecinos indican que un precio ya no es así, se oculta solo. Después de 60 días dejan de mostrarse.</p>
       <h2>Privacidad</h2>
-      <p>No hay cuentas ni contraseñas. Tu changuito queda guardado solo en este dispositivo. Si dejás un mail o vinculás Telegram, lo usamos únicamente para mandarte los avisos que pediste, y podés sacarlo cuando quieras.</p>
+      <p>No hay cuentas ni contraseñas. Las fotos se guardan sin sus metadatos (por ejemplo, sin la ubicación GPS). Tu changuito queda guardado solo en este dispositivo. Si dejás un mail o vinculás Telegram, lo usamos únicamente para mandarte los avisos que pediste, y podés sacarlo cuando quieras.</p>
       <p><a href="/canasta">Índice de precios de la canasta básica</a></p>
     </section>
   </main>
@@ -192,6 +214,72 @@
       <button type="button" class="btn-icono" data-cerrar aria-label="Cerrar"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
     <div id="ficha-cuerpo" class="hoja-cuerpo"></div>
+  </dialog>
+
+  <!-- Reportar un precio -->
+  <dialog id="dialogo-reporte" class="hoja" aria-labelledby="reporte-titulo">
+    <div class="hoja-cabecera">
+      <div>
+        <h2 id="reporte-titulo">Reportar un precio</h2>
+        <p class="sub">Lo ven todos los vecinos de la zona al instante.</p>
+      </div>
+      <button type="button" class="btn-icono" data-cerrar aria-label="Cerrar"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <form id="form-reporte" class="hoja-cuerpo form-reporte" novalidate>
+      <div class="foto-reporte">
+        <label class="btn btn-secundario elegir-foto" for="foto-input">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+          <span id="foto-label">Sacar o elegir una foto</span>
+        </label>
+        <input id="foto-input" type="file" accept="image/*" class="sr-only" />
+        <p class="ayuda" id="foto-ayuda">De la etiqueta, el ticket o una captura de una publicación. Tapá datos personales (DNI, tarjeta) antes de subirla.</p>
+        <img id="foto-preview" alt="Foto elegida" hidden />
+        <div id="extraccion" aria-live="polite"></div>
+      </div>
+
+      <div class="campos">
+        <label class="campo campo-ancho"><span>Producto <span class="req" aria-hidden="true">*</span></span>
+          <input name="producto" required maxlength="120" placeholder="Ej: Zapatillas running, Pintura látex 4 l" />
+        </label>
+        <label class="campo"><span>Precio <span class="req" aria-hidden="true">*</span></span>
+          <span class="campo-pesos"><span aria-hidden="true">$</span><input name="precio" required inputmode="decimal" placeholder="0" /></span>
+        </label>
+        <label class="campo">Precio sin descuento
+          <span class="campo-pesos"><span aria-hidden="true">$</span><input name="precio_lista" inputmode="decimal" placeholder="opcional" /></span>
+        </label>
+        <label class="campo">Marca
+          <input name="marca" maxlength="60" placeholder="opcional" />
+        </label>
+        <label class="campo">Presentación o talle
+          <input name="presentacion" maxlength="40" placeholder="Ej: 4 l, talle 42" />
+        </label>
+        <label class="campo">Rubro
+          <select name="rubro" id="rubro-reporte"></select>
+        </label>
+        <label class="campo">Dónde lo viste
+          <select name="fuente">
+            <option value="etiqueta">En el comercio (etiqueta)</option>
+            <option value="ticket">En un ticket de compra</option>
+            <option value="publicacion">En una publicación (redes o web)</option>
+            <option value="otro">Otro</option>
+          </select>
+        </label>
+        <label class="campo campo-ancho"><span>Comercio <span class="req" aria-hidden="true">*</span></span>
+          <select name="comercio_id" id="comercio-reporte" required></select>
+        </label>
+        <fieldset id="comercio-nuevo" class="campo-ancho comercio-nuevo" hidden>
+          <legend>Comercio nuevo</legend>
+          <label class="campo">Nombre <input name="nuevo_nombre" maxlength="80" placeholder="Ej: Ferretería El Tornillo" /></label>
+          <label class="campo">Ciudad <select name="nuevo_ciudad" id="ciudad-reporte"></select></label>
+          <label class="campo campo-ancho">Dirección <input name="nuevo_direccion" maxlength="120" placeholder="opcional" /></label>
+        </fieldset>
+      </div>
+      <p id="error-reporte" class="error-form" role="alert"></p>
+      <div class="acciones-fila">
+        <button type="submit" class="btn">Publicar precio</button>
+        <button type="button" class="btn btn-texto" data-cerrar>Cancelar</button>
+      </div>
+    </form>
   </dialog>
 
   <!-- Escáner -->
