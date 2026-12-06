@@ -28,6 +28,38 @@ function promoAplicada(fila) {
   return null;
 }
 
+// Cuántas unidades hay que llevar para que aplique una promo, según su
+// leyenda: "Llevando 2…", "2do al 50%", "2x1", "3x2", "Llevando 3 un 20%".
+// 1 = sin condición de cantidad (ej. "con tarjeta X").
+function unidadesMinimasPromo(leyenda) {
+  const t = normalizarTexto(leyenda);
+  if (!t) return 1;
+  let m = t.match(/LLEVA(?:NDO|S)?\s*(\d+)/);
+  if (m) return Number(m[1]);
+  m = t.match(/\b(\d)\s*X\s*(\d)\b/);
+  if (m) return Number(m[1]);
+  m = t.match(/\b(\d)\s*(?:DO|DA|DA\.|DO\.|ER|RA)?\s*(?:UNIDAD|UNI|U)?\s*AL\s*\d+/);
+  if (m && Number(m[1]) >= 2) return Number(m[1]);
+  if (/SEGUND[AO]|2DO|2DA/.test(t)) return 2;
+  if (/TERCER|3RO|3RA/.test(t)) return 3;
+  return 1;
+}
+
+// El precio unitario que de verdad se paga llevando `cantidad` unidades:
+// la promo solo cuenta si se llega a la cantidad que pide.
+function precioParaCantidad(fila, cantidad = 1) {
+  const candidatos = [];
+  if (numeroValido(fila.precio_lista)) candidatos.push(fila.precio_lista);
+  for (const [p, l] of [[fila.precio_promo1, fila.leyenda_promo1], [fila.precio_promo2, fila.leyenda_promo2]]) {
+    if (numeroValido(p) && cantidad >= unidadesMinimasPromo(l)) candidatos.push(p);
+  }
+  if (!candidatos.length) {
+    // Sin precio de lista: no queda otra que usar la promo.
+    return mejorPrecio(fila);
+  }
+  return Math.min(...candidatos);
+}
+
 // Mayúsculas sin tildes ni signos raros, para comparar y buscar texto sin
 // depender de cómo lo escribió cada cadena ("JABÓN" vs "JABON").
 function normalizarTexto(texto) {
@@ -116,4 +148,6 @@ module.exports = {
   presentacionLegible,
   unidadDeReferencia,
   fechaHoyUTC,
+  unidadesMinimasPromo,
+  precioParaCantidad,
 };

@@ -10,7 +10,7 @@
 //    ultimo_precio y al día siguiente se reenviaba todo a todos);
 //  - usa la fecha vigente de cada sucursal (no solo el MAX(fecha) global);
 //  - mail en HTML con link para darse de baja.
-require('dotenv').config();
+require('dotenv').config({ quiet: true });
 const nodemailer = require('nodemailer');
 const db = require('./db');
 const { filasVigentesDe } = require('./consultas');

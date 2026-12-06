@@ -1,5 +1,5 @@
 // Arranque del servidor: listen + scheduler + apagado prolijo.
-require('dotenv').config();
+require('dotenv').config({ quiet: true });
 const app = require('./app');
 const db = require('./db');
 

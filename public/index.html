@@ -27,7 +27,7 @@
     <nav class="tabs" aria-label="Secciones">
       <a href="#/buscar" data-vista="buscar"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><span>Buscar</span></a>
       <a href="#/ofertas" data-vista="ofertas"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/></svg><span>Ofertas</span></a>
-      <a href="#/vecinos" data-vista="vecinos"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 14.2c3 .2 5.5 2.6 5.5 5.8"/></svg><span>Vecinos</span></a>
+      <a href="#/vecinos" data-vista="vecinos"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 14.2c3 .2 5.5 2.6 5.5 5.8"/></svg><span>Comercios</span></a>
       <a href="#/changuito" data-vista="changuito"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h3l2.5 11h10L21 7H7"/><circle cx="10" cy="19.5" r="1.5"/><circle cx="17" cy="19.5" r="1.5"/></svg><span>Changuito</span><b id="badge-changuito" class="badge" hidden></b></a>
       <a href="#/seguidos" data-vista="seguidos"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span>Avisos</span></a>
       <a href="#/info" data-vista="info"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg><span>Más</span></a>
@@ -97,8 +97,13 @@
 
     <!-- VECINOS -->
     <section id="vista-vecinos" class="vista" aria-labelledby="t-vecinos" hidden>
-      <h1 id="t-vecinos" tabindex="-1">Precios de vecinos</h1>
-      <p class="bajada">Ropa, ferretería, almacenes de barrio y todo lo que no informa al SEPA, cargado por gente de la zona.</p>
+      <h1 id="t-vecinos" tabindex="-1">Comercios de la zona</h1>
+      <p class="bajada">Ropa, calzado, ferreterías, corralones, mueblerías y todo lo que no informa al SEPA: precios de las webs de los comercios, de los vecinos y precios testigo de la provincia.</p>
+      <div class="segmentos" role="group" aria-label="Ver">
+        <button type="button" class="segmento" data-modo-comercios="precios" aria-pressed="true">Precios</button>
+        <button type="button" class="segmento" data-modo-comercios="directorio" aria-pressed="false">Directorio de comercios</button>
+      </div>
+      <div id="panel-precios-comercios">
       <button type="button" class="btn btn-grande" data-reportar>
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
         Reportar un precio
@@ -109,18 +114,42 @@
         <input id="q-vecinos" type="search" autocomplete="off" enterkeyhint="search" placeholder="Zapatillas, pintura, tornillos…" />
       </form>
       <div class="chips" id="chips-rubros-vecinos" role="group" aria-label="Rubros"></div>
+      <div class="chips chips-chicos" id="chips-fuente-vecinos" role="group" aria-label="De dónde sale el precio"></div>
+      <p id="filtro-comercio" class="filtro-activo" hidden></p>
       <p id="conteo-vecinos" class="conteo" aria-live="polite"></p>
       <ul id="lista-reportes" class="lista-reportes"></ul>
       <button id="mas-reportes" type="button" class="btn btn-secundario btn-ancho" hidden>Ver más</button>
+      </div>
+      <div id="panel-directorio" hidden>
+        <form id="form-directorio" class="buscador buscador-chico" role="search">
+          <label for="q-directorio" class="sr-only">Buscar un comercio</label>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+          <input id="q-directorio" type="search" autocomplete="off" enterkeyhint="search" placeholder="Nombre del comercio…" />
+        </form>
+        <div class="chips" id="chips-rubros-directorio" role="group" aria-label="Rubros"></div>
+        <label class="check-linea"><input type="checkbox" id="solo-web" /> Solo los que tienen web o redes</label>
+        <p id="conteo-directorio" class="conteo" aria-live="polite"></p>
+        <ul id="lista-comercios" class="lista-comercios"></ul>
+        <button id="mas-comercios" type="button" class="btn btn-secundario btn-ancho" hidden>Ver más</button>
+        <p class="ayuda atribucion">Comercios: © colaboradores de <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> y vecinos de la zona. ¿Falta tu comercio? Reportá un precio y elegí «Otro comercio», o cargalo en openstreetmap.org.</p>
+      </div>
     </section>
 
     <!-- CHANGUITO -->
     <section id="vista-changuito" class="vista" aria-labelledby="t-changuito" hidden>
       <h1 id="t-changuito">Tu changuito</h1>
       <p class="bajada">Sumá productos desde la búsqueda y mirá cuánto sale en cada supermercado.</p>
+      <div class="pedido-cta">
+        <div>
+          <p class="pedido-cta-titulo">Pedido de canasta básica</p>
+          <p class="ayuda">Armamos la compra de la semana con lo más barato por kilo o por litro de hoy en tu zona, contando las ofertas.</p>
+        </div>
+        <button type="button" class="btn" id="btn-pedido">Armar pedido</button>
+      </div>
+      <div id="pedido-panel" class="pedido-panel" hidden aria-live="polite"></div>
       <div id="changuito-vacio" class="vacio-grande">
         <p>Todavía no agregaste nada.</p>
-        <a class="btn" href="#/buscar">Buscar productos</a>
+        <a class="btn btn-secundario" href="#/buscar">Buscar productos</a>
       </div>
       <div id="changuito-contenido" class="changuito" hidden>
         <div class="changuito-lista">
@@ -192,7 +221,12 @@
       <p id="instalar-ayuda" class="ayuda">Podés instalar la app en tu celular desde el menú del navegador: «Agregar a pantalla de inicio».</p>
       <button id="btn-instalar" type="button" class="btn" hidden>Instalar la app</button>
 
-      <h2>Precios de vecinos</h2>
+      <h2>Para comercios</h2>
+      <p>¿Tenés un negocio? Subí tu lista de precios en Excel y te mostramos cuánto cobra la competencia de la zona por cada producto, con precios sugeridos y tu Excel actualizado para descargar.</p>
+      <p><a class="btn" href="/negocio">Abrir «Mi negocio»</a></p>
+
+      <h2>Precios de comercios y vecinos</h2>
+      <p>En la pestaña Comercios hay tres tipos de precio. <strong>Web del comercio</strong>: lo que publica cada tienda en su página (Tiendanube, Shopify, WooCommerce); se lee una vez por día, respetando lo que cada sitio permite. <strong>Precio testigo</strong>: lo que paga el Gobierno de Río Negro en sus compras, según su listado público de Precios Testigos; sirve de referencia, no es un precio de mostrador. <strong>Vecinos</strong>: lo que carga la gente de la zona. El directorio de comercios sale de OpenStreetMap, el mapa abierto, y de lo que suman los vecinos.</p>
       <p>Los precios de la pestaña Vecinos los cargan personas de la zona, con foto de la etiqueta, el ticket o la publicación. Se publican al instante y se marcan como «reportado por un vecino». Si varios vecinos indican que un precio ya no es así, se oculta solo. Después de 60 días dejan de mostrarse.</p>
       <h2>Privacidad</h2>
       <p>No hay cuentas ni contraseñas. Las fotos se guardan sin sus metadatos (por ejemplo, sin la ubicación GPS). Tu changuito queda guardado solo en este dispositivo. Si dejás un mail o vinculás Telegram, lo usamos únicamente para mandarte los avisos que pediste, y podés sacarlo cuando quieras.</p>
@@ -232,7 +266,20 @@
           <span id="foto-label">Sacar o elegir una foto</span>
         </label>
         <input id="foto-input" type="file" accept="image/*" class="sr-only" />
-        <p class="ayuda" id="foto-ayuda">De la etiqueta, el ticket o una captura de una publicación. Tapá datos personales (DNI, tarjeta) antes de subirla.</p>
+        <p class="ayuda" id="foto-ayuda">De la etiqueta, el ticket, el folleto de ofertas o una captura de una publicación. Tapá datos personales (DNI, tarjeta) antes de subirla.</p>
+        <details class="folleto-completo" id="folleto-completo">
+          <summary>¿Es un folleto o una revista de varias páginas?</summary>
+          <p class="ayuda">Subí el PDF o todas las fotos juntas, o pegá el enlace donde está publicado. Leemos página por página y después elegís qué publicar.</p>
+          <label class="btn btn-secundario" for="folleto-input">Subir PDF o varias fotos</label>
+          <input id="folleto-input" type="file" accept="application/pdf,.pdf,image/*" multiple class="sr-only" />
+          <div class="folleto-url">
+            <label class="campo"><span>O pegá el enlace del folleto</span>
+              <input id="folleto-url" type="url" inputmode="url" autocomplete="off" placeholder="https://… (PDF, imagen o página del folleto)" />
+            </label>
+            <button type="button" class="btn btn-secundario" id="folleto-traer">Traer folleto</button>
+          </div>
+          <div id="folleto-estado" aria-live="polite"></div>
+        </details>
         <img id="foto-preview" alt="Foto elegida" hidden />
         <div id="extraccion" aria-live="polite"></div>
       </div>
@@ -260,6 +307,7 @@
           <select name="fuente">
             <option value="etiqueta">En el comercio (etiqueta)</option>
             <option value="ticket">En un ticket de compra</option>
+            <option value="folleto">En un folleto de ofertas</option>
             <option value="publicacion">En una publicación (redes o web)</option>
             <option value="otro">Otro</option>
           </select>

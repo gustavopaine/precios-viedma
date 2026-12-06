@@ -24,7 +24,7 @@
 //  - Filas sin id_producto se descartan (con UNIQUE + NULL se duplicaban en
 //    cada re-corrida).
 //  - Uso: `npm run sync` | `node server/sync.js --archivo sepa.zip --tipo minorista`
-require('dotenv').config();
+require('dotenv').config({ quiet: true });
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

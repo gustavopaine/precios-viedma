@@ -14,10 +14,12 @@
 const ciudades = [
   // localidadSepa: texto que tiene que contener sucursales_localidad.
   // provincia: código ISO que usa SEPA (solo se usa si la localidad viene vacía).
-  { id: 'viedma', nombre: 'Viedma', localidadSepa: 'VIEDMA', provincia: 'AR-R', zona: 'comarca' },
-  { id: 'patagones', nombre: 'Carmen de Patagones', localidadSepa: 'PATAGONES', provincia: 'AR-B', zona: 'comarca' },
-  { id: 'sao', nombre: 'San Antonio Oeste', localidadSepa: 'SAN ANTONIO OESTE', provincia: 'AR-R', zona: 'golfo' },
-  { id: 'las-grutas', nombre: 'Las Grutas', localidadSepa: 'GRUTAS', provincia: 'AR-R', zona: 'golfo' },
+  // centro/bbox [sur, oeste, norte, este] y osmNombre: para importar el
+  // directorio de comercios de OpenStreetMap (ver server/directorio.js).
+  { id: 'viedma', nombre: 'Viedma', localidadSepa: 'VIEDMA', provincia: 'AR-R', zona: 'comarca', centro: [-40.8135, -62.9967], bbox: [-40.86, -63.07, -40.775, -62.93], osmNombre: 'Viedma' },
+  { id: 'patagones', nombre: 'Carmen de Patagones', localidadSepa: 'PATAGONES', provincia: 'AR-B', zona: 'comarca', centro: [-40.7987, -62.9817], bbox: [-40.815, -63.03, -40.755, -62.94], osmNombre: 'Carmen de Patagones' },
+  { id: 'sao', nombre: 'San Antonio Oeste', localidadSepa: 'SAN ANTONIO OESTE', provincia: 'AR-R', zona: 'golfo', centro: [-40.7316, -64.9475], bbox: [-40.765, -64.99, -40.705, -64.905], osmNombre: 'San Antonio Oeste' },
+  { id: 'las-grutas', nombre: 'Las Grutas', localidadSepa: 'GRUTAS', provincia: 'AR-R', zona: 'golfo', centro: [-40.8085, -65.0835], bbox: [-40.845, -65.125, -40.78, -65.045], osmNombre: 'Las Grutas' },
 ];
 
 const zonas = [
@@ -58,6 +60,13 @@ const sucursales = [
   { cadena: 'La Anónima', bandera: 'LA ANONIMA', tipo: 'minorista', ciudad: 'las-grutas', direccion: 'Punta Villarino 845' },
 ];
 
+// Comercios importantes que NO informan al SEPA: se precargan en la lista de
+// comercios para que los vecinos reporten sus precios y suban sus folletos.
+const comerciosDestacados = [
+  { nombre: 'Hipertehuelche', ciudad: 'viedma', direccion: null, rubro: 'Supermercado' },
+  { nombre: 'Diarco', ciudad: 'viedma', direccion: 'Ruta 3 y Venezuela', rubro: 'Supermercado' },
+];
+
 const ciudadPorId = Object.fromEntries(ciudades.map((c) => [c.id, c]));
 
 // "cadena|direccion" (en mayúsculas) -> id de ciudad. La DB identifica cada
@@ -89,6 +98,7 @@ module.exports = {
   ciudades,
   zonas,
   sucursales,
+  comerciosDestacados,
   ciudadPorId,
   ciudadDeSucursal,
   resolverCiudades,

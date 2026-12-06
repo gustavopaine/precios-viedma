@@ -30,11 +30,14 @@ const estado = {
   // 'comarca' | 'golfo' | 'todas' | id de ciudad; null = todavía no eligió
   zona: (() => { try { return localStorage.getItem('zona'); } catch { return null; } })(),
   fechaDatos: null,
-  cadenasOcultas: new Set(leer('cadenas_ocultas', [])),
+  // null = todas; si no, mostrar solo esa cadena. (Antes los botones
+  // OCULTABAN la cadena tocada, lo que confundía.)
+  cadenaFiltro: null,
   rubro: null,
   busqueda: { q: '', orden: 'relevancia', offset: 0, total: 0, productos: [], ctrl: null },
   ofertas: [],
   ofertasCadena: null,
+  ofertasPorCadena: {}, // cadena -> ofertas pedidas al servidor
   changuito: cargarChanguito(),
   seguidos: new Map(), // producto_id -> fila de /api/seguidos
 };
@@ -89,7 +92,8 @@ function cadenasDeZona() {
   const cs = ciudadesDeZona();
   const suc = estado.config.sucursales;
   if (!suc.length) return estado.config.cadenas;
-  return [...new Set(suc.filter((s) => cs.includes(s.ciudad)).map((s) => s.cadena))];
+  // Solo cadenas con precios vigentes en la zona (Diarco hoy no informa).
+  return [...new Set(suc.filter((s) => cs.includes(s.ciudad) && s.con_datos !== false).map((s) => s.cadena))];
 }
 
 function renderZona() {
@@ -219,8 +223,9 @@ function renderSugerencias() {
 }
 
 function renderChipsCadenas() {
-  $('#chips-cadenas').innerHTML = cadenasDeZona()
-    .map((c) => `<button type="button" class="chip" data-cadena="${esc(c)}" aria-pressed="${!estado.cadenasOcultas.has(c)}">${esc(c)}</button>`)
+  if (estado.cadenaFiltro && !cadenasDeZona().includes(estado.cadenaFiltro)) estado.cadenaFiltro = null;
+  $('#chips-cadenas').innerHTML = [null, ...cadenasDeZona()]
+    .map((c) => `<button type="button" class="chip" data-cadena-filtro="${esc(c || '')}" aria-pressed="${estado.cadenaFiltro === c}">${esc(c || 'Todos los súper')}</button>`)
     .join('');
 }
 
@@ -264,6 +269,7 @@ async function buscar(reiniciar) {
   try {
     const params = new URLSearchParams({ q, orden: b.orden, offset: b.offset, limit: 30 });
     if (estado.rubro) params.set('rubro', estado.rubro);
+    if (estado.cadenaFiltro) params.set('cadena', estado.cadenaFiltro);
     if (paramZona()) params.set('ciudades', paramZona());
     const [d, dv] = await Promise.all([
       api(`/api/buscar?${params}`, { signal: b.ctrl.signal }),
@@ -286,19 +292,22 @@ function esqueleto(n) {
   return Array.from({ length: n }, () => '<div class="producto esqueleto" aria-hidden="true"><i></i><i></i><i></i></div>').join('');
 }
 
-function filtrarPorCadenas(p) {
-  return { ...p, precios: p.precios.filter((x) => !estado.cadenasOcultas.has(x.cadena)) };
-}
-
 function renderResultados() {
   const b = estado.busqueda;
-  const visibles = b.productos.map(filtrarPorCadenas).filter((p) => p.precios.length);
-  const ocultos = b.productos.length - visibles.length;
+  // Con una cadena elegida, el servidor ya filtró: se muestra solo esa cadena.
+  const visibles = estado.cadenaFiltro
+    ? b.productos.map((p) => ({ ...p, precios: p.precios.filter((x) => x.cadena === estado.cadenaFiltro) })).filter((p) => p.precios.length)
+    : b.productos;
   $('#conteo').textContent = b.total
-    ? `${b.total} producto${b.total === 1 ? '' : 's'}${ocultos ? ` (${ocultos} oculto${ocultos === 1 ? '' : 's'} por el filtro)` : ''}`
+    ? `${b.total} producto${b.total === 1 ? '' : 's'}${estado.cadenaFiltro ? ` en ${estado.cadenaFiltro}` : ''}`
     : '';
 
   const seccionVecinos = b.vecinos ? vecinos.htmlSeccionBusqueda(b.vecinos, b.q) : '';
+  if (!b.total && estado.cadenaFiltro) {
+    $('#resultados').innerHTML = `<div class="vacio-grande"><p>${esc(estado.cadenaFiltro)} no informa «${esc(b.q)}» en tu zona.</p><button type="button" class="btn btn-secundario" data-cadena-filtro="">Ver en todos los súper</button></div>`;
+    $('#cargar-mas').hidden = true;
+    return;
+  }
   if (!b.total) {
     $('#resultados').innerHTML = b.vecinos?.total
       ? `<p class="ayuda">Ningún supermercado informa «${esc(b.q)}» al SEPA, pero hay precios reportados por vecinos:</p>${seccionVecinos}`
@@ -307,7 +316,7 @@ function renderResultados() {
     return;
   }
   if (!visibles.length) {
-    $('#resultados').innerHTML = '<div class="vacio-grande"><p>Ningún resultado en los supermercados elegidos.</p><p class="ayuda">Activá más supermercados en los filtros de arriba.</p></div>';
+    $('#resultados').innerHTML = '<div class="vacio-grande"><p>Ningún resultado en ese supermercado.</p></div>';
   } else {
     $('#resultados').innerHTML = visibles.map(htmlProducto).join('');
   }
@@ -484,30 +493,53 @@ function htmlResultadoChanguito(d, ids) {
         .join('')}</ul>`
     : '';
 
+  const htmlRuta = (detalle) => {
+    const porSuc = {};
+    for (const it of detalle) (porSuc[`${it.cadena}|${it.direccion}`] ||= []).push(it);
+    return `<ol class="hoja-ruta">${Object.entries(porSuc)
+      .map(([k, its]) => {
+        const [cad, dir] = k.split('|');
+        const sub = its.reduce((s, i) => s + i.precio * i.cantidad, 0);
+        return `<li><p class="parada"><b>${esc(cad)}</b> ${esc(lugar(dir, ciudadDeSuc(cad, dir)))} <span>${esc(pesos(sub))}</span></p>
+          <ul>${its.map((i) => `<li>${i.cantidad > 1 ? `${i.cantidad} × ` : ''}${esc(nombreDe(i.producto_id))}</li>`).join('')}</ul></li>`;
+      })
+      .join('')}</ol>`;
+  };
+
+  // Opción práctica: la mejor combinación de 2 súper.
+  let enDos = '';
+  if (d.enDos) {
+    const e = d.enDos;
+    const beneficio = e.ahorro && e.ahorro > 0
+      ? `ahorrás <strong>${esc(pesos(e.ahorro))}</strong> frente a ${esc(mejor.cadena)}`
+      : `conseguís ${e.disponibles} de ${ids.length} productos (en un solo lugar, ${mejor.disponibles})`;
+    enDos = `<div class="repartido">
+      <h3>Comprando en 2 lugares</h3>
+      <p class="repartido-total"><span class="etiqueta">${precioEtiqueta(e.total)}</span><span>${beneficio}</span></p>
+      ${htmlRuta(e.detalle)}
+    </div>`;
+  }
+
+  // El máximo ahorro teórico (repartiendo en todos los súper que haga falta):
+  // se muestra plegado, porque con muchas paradas rara vez conviene.
   let repartido = '';
   const valeLaPena = (ahorro && ahorro.monto > 0.5) || dividido.disponibles > mejor.disponibles;
-  if (valeLaPena && dividido.paradas > 1) {
-    const porSuc = {};
-    for (const it of dividido.detalle) (porSuc[`${it.cadena}|${it.direccion}`] ||= []).push(it);
-    repartido = `<div class="repartido">
-      <h3>Si repartís la compra en ${dividido.paradas} lugares</h3>
-      <p class="repartido-total"><span class="etiqueta">${precioEtiqueta(dividido.total)}</span>
-      ${ahorro && ahorro.monto > 0 ? `<span>ahorrás <strong>${esc(pesos(ahorro.monto))}</strong> (${esc(pct(ahorro.porcentaje, 1))})</span>` : `<span>conseguís ${dividido.disponibles} de ${ids.length} productos</span>`}</p>
-      <ol class="hoja-ruta">${Object.entries(porSuc)
-        .map(([k, its]) => {
-          const [cad, dir] = k.split('|');
-          const sub = its.reduce((s, i) => s + i.precio * i.cantidad, 0);
-          return `<li><p class="parada"><b>${esc(cad)}</b> ${esc(lugar(dir, ciudadDeSuc(cad, dir)))} <span>${esc(pesos(sub))}</span></p>
-            <ul>${its.map((i) => `<li>${i.cantidad > 1 ? `${i.cantidad} × ` : ''}${esc(nombreDe(i.producto_id))}</li>`).join('')}</ul></li>`;
-        })
-        .join('')}</ol>
-    </div>`;
+  if (valeLaPena && dividido.paradas > 2) {
+    repartido = `<details class="repartido-max">
+      <summary>Máximo ahorro posible: ${esc(pesos(dividido.total))} repartiendo en ${dividido.paradas} lugares</summary>
+      ${ahorro && ahorro.monto > 0 ? `<p class="ayuda">Ahorrarías ${esc(pesos(ahorro.monto))} (${esc(pct(ahorro.porcentaje, 1))}), pero tendrías que ir a ${dividido.paradas} súper.</p>` : ''}
+      ${htmlRuta(dividido.detalle)}
+    </details>`;
+  } else if (valeLaPena && dividido.paradas === 2 && !d.enDos) {
+    repartido = `<div class="repartido"><h3>Comprando en 2 lugares</h3>
+      <p class="repartido-total"><span class="etiqueta">${precioEtiqueta(dividido.total)}</span>${ahorro && ahorro.monto > 0 ? `<span>ahorrás <strong>${esc(pesos(ahorro.monto))}</strong></span>` : ''}</p>
+      ${htmlRuta(dividido.detalle)}</div>`;
   }
 
   const faltan = dividido.faltantes.length
     ? `<p class="ayuda">Sin precio hoy en ninguna sucursal: ${dividido.faltantes.map((id) => esc(nombreDe(id))).join(', ')}.</p>`
     : '';
-  return ticket + repartido + comparacion + faltan;
+  return ticket + enDos + repartido + comparacion + faltan;
 }
 
 function linkChanguito() {
@@ -557,6 +589,98 @@ function importarChanguito(l) {
     accion: 'Deshacer',
     alAccion: () => { estado.changuito = anterior; guardarChanguito(); renderChanguito(); },
   });
+}
+
+// ───────────────────────── Pedido de canasta básica ─────────────────────────
+let pedidoActual = null;
+const UNIDAD_TXT = { kg: 'kg', l: 'litro', u: 'unidad' };
+
+async function armarPedidoCanasta() {
+  const panel = $('#pedido-panel');
+  panel.hidden = false;
+  panel.innerHTML = '<p class="ayuda leyendo">Buscando lo más barato de hoy en ' + esc(nombreZona()) + '…</p>';
+  try {
+    pedidoActual = await api(conZona('/api/pedido-canasta'), { timeout: 30000 });
+  } catch (e) {
+    panel.innerHTML = `<p class="error-form">${esc(e.message)}</p>`;
+    return;
+  }
+  const p = pedidoActual;
+  const filas = p.items
+    .map((it) => {
+      if (!it.mejor) return `<li class="pedido-item sin"><span class="pedido-nombre">${esc(it.nombre)}</span><span class="ayuda">Sin precio hoy en tu zona</span></li>`;
+      const m = it.mejor;
+      const oferta = m.en_oferta ? `<span class="badge-oferta">Oferta${m.leyenda ? `: ${esc(oraciónCorta(m.leyenda))}` : ''}</span>` : '';
+      const ahorro = it.ahorro_vs_promedio_pct > 3 ? `<span class="ahorro-chico">${esc(pct(it.ahorro_vs_promedio_pct))} menos que el promedio</span>` : '';
+      return `<li class="pedido-item">
+        <label class="pedido-check"><input type="checkbox" data-pedido-item="${esc(it.id)}" checked aria-label="Incluir ${esc(it.nombre)}" /></label>
+        <div class="pedido-info">
+          <span class="pedido-nombre">${esc(it.nombre)}</span>
+          <button type="button" class="link-ficha pedido-producto" data-ficha="${esc(m.producto_id)}">${esc(capitalizar(m.producto))}${m.presentacion ? ` · ${esc(m.presentacion)}` : ''}</button>
+          <span class="meta">${esc(m.cadena)}, ${esc(lugar(m.direccion, m.ciudad))}</span>
+          <span class="pedido-tags">${oferta}${ahorro}</span>
+        </div>
+        <div class="pedido-precio">
+          <span class="precio">${it.cantidad > 1 ? `${it.cantidad} × ` : ''}${esc(pesos(m.precio))}</span>
+          <span class="ref">${esc(pesos(m.unitario))} por ${esc(UNIDAD_TXT[it.unidad] || it.unidad)}</span>
+        </div>
+      </li>`;
+    })
+    .join('');
+  panel.innerHTML = `
+    <div class="pedido-cab">
+      <h2>Tu pedido de canasta básica</h2>
+      <p class="ayuda">${p.encontrados} de ${p.de} productos con precio hoy en ${esc(nombreZona())}. Para cada uno elegimos la marca y el tamaño más baratos por kilo, litro o unidad. Destildá lo que no necesites.</p>
+    </div>
+    <ul class="pedido-lista">${filas}</ul>
+    <div class="pedido-total"><span>Total estimado</span><span class="etiqueta grande" id="pedido-total">${precioEtiqueta(p.total)}</span></div>
+    <div class="acciones-fila">
+      <button type="button" class="btn" id="pedido-cargar">Cargar al changuito</button>
+      <button type="button" class="btn btn-texto" id="pedido-cerrar">Cerrar</button>
+    </div>
+    <p class="ayuda">Al cargarlo, el changuito te muestra en qué súper conviene comprar todo junto, o cómo repartir la compra para ahorrar más.</p>`;
+}
+
+function oraciónCorta(t) {
+  const s = String(t).trim().toLowerCase();
+  return (s.charAt(0).toUpperCase() + s.slice(1)).slice(0, 40);
+}
+
+function itemsPedidoElegidos() {
+  if (!pedidoActual) return [];
+  const marcados = new Set($$('[data-pedido-item]:checked').map((c) => c.dataset.pedidoItem));
+  return pedidoActual.items.filter((i) => i.mejor && marcados.has(i.id));
+}
+
+function actualizarTotalPedido() {
+  const total = itemsPedidoElegidos().reduce((s, i) => s + i.mejor.precio * i.cantidad, 0);
+  const el = $('#pedido-total');
+  if (el) el.innerHTML = precioEtiqueta(total);
+}
+
+function cargarPedidoAlChanguito() {
+  const elegidos = itemsPedidoElegidos();
+  if (!elegidos.length) {
+    toast('Marcá al menos un producto', { tipo: 'error' });
+    return;
+  }
+  const anterior = JSON.parse(JSON.stringify(estado.changuito));
+  for (const it of elegidos) {
+    const actual = estado.changuito[it.mejor.producto_id];
+    estado.changuito[it.mejor.producto_id] = { nombre: it.mejor.producto, cantidad: Math.min((actual?.cantidad || 0) + it.cantidad, 99) };
+  }
+  guardarChanguito();
+  $('#pedido-panel').hidden = true;
+  renderChanguito();
+  toast(`Cargamos ${elegidos.length} productos al changuito`, {
+    accion: 'Deshacer',
+    alAccion: () => {
+      estado.changuito = anterior;
+      guardarChanguito();
+      renderChanguito();
+    },
+  });
+  $('#changuito-resultado').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 // ───────────────────────── Seguidos / avisos ─────────────────────────
@@ -643,8 +767,10 @@ function renderTelegram() {
 async function cargarOfertas() {
   try {
     estado.ofertas = await api(conZona('/api/ofertas?limit=150'));
-  } catch {
+    estado.errorOfertas = null;
+  } catch (e) {
     estado.ofertas = [];
+    estado.errorOfertas = e.message;
   }
   renderPortadaOfertas();
   if (!$('#vista-ofertas').hidden) renderOfertasVista();
@@ -665,8 +791,10 @@ function htmlOferta(o) {
 
 function renderPortadaOfertas() {
   const vistas = new Set();
-  const top = estado.ofertas.filter((o) => !estado.cadenasOcultas.has(o.cadena) && !vistas.has(o.producto_id) && vistas.add(o.producto_id)).slice(0, 6);
-  $('#portada-ofertas').innerHTML = top.length ? `<ul>${top.map(htmlOferta).join('')}</ul>` : '<p class="ayuda">Hoy no hay ofertas informadas.</p>';
+  const top = estado.ofertas.filter((o) => !vistas.has(o.producto_id) && vistas.add(o.producto_id)).slice(0, 6);
+  $('#portada-ofertas').innerHTML = estado.errorOfertas
+    ? `<p class="ayuda">${esc(estado.errorOfertas)}</p>`
+    : top.length ? `<ul>${top.map(htmlOferta).join('')}</ul>` : '<p class="ayuda">Hoy no hay ofertas informadas.</p>';
 }
 
 function renderChipsOfertas() {
@@ -676,9 +804,38 @@ function renderChipsOfertas() {
     .join('');
 }
 
+// Las ofertas de UNA cadena se piden al servidor: las 150 mejores de toda la
+// zona pueden no incluir ninguna de una cadena con descuentos más chicos.
+async function cargarOfertasCadena(cadena) {
+  const clave = `${paramZona()}|${cadena}`;
+  if (!estado.ofertasPorCadena[clave]) {
+    $('#lista-ofertas').innerHTML = esqueleto(2);
+    try {
+      estado.ofertasPorCadena[clave] = await api(conZona(`/api/ofertas?limit=150&cadena=${encodeURIComponent(cadena)}`));
+    } catch (e) {
+      $('#lista-ofertas').innerHTML = `<div class="vacio-grande error"><p>${esc(e.message)}</p></div>`;
+      return;
+    }
+  }
+  if (estado.ofertasCadena === cadena) renderOfertasVista();
+}
+
 function renderOfertasVista() {
-  const l = estado.ofertas.filter((o) => !estado.ofertasCadena || o.cadena === estado.ofertasCadena);
-  $('#lista-ofertas').innerHTML = l.length ? `<ul>${l.map(htmlOferta).join('')}</ul>` : '<div class="vacio-grande"><p>No hay ofertas informadas para este supermercado hoy.</p></div>';
+  const c = estado.ofertasCadena;
+  const deCadena = c ? estado.ofertasPorCadena[`${paramZona()}|${c}`] : null;
+  if (c && !deCadena) {
+    cargarOfertasCadena(c);
+    return;
+  }
+  const l = c ? deCadena : estado.ofertas;
+  if (estado.errorOfertas) {
+    $('#lista-ofertas').innerHTML = `<div class="vacio-grande error"><p>${esc(estado.errorOfertas)}</p><button type="button" class="btn" id="reintentar-ofertas">Reintentar</button></div>`;
+    $('#reintentar-ofertas').addEventListener('click', cargarOfertas);
+    return;
+  }
+  $('#lista-ofertas').innerHTML = l.length
+    ? `<ul>${l.map(htmlOferta).join('')}</ul>`
+    : `<div class="vacio-grande"><p>${c ? `${esc(c)} no informó ofertas hoy en tu zona.` : 'Hoy no hay ofertas informadas.'}</p>${c ? '<p class="ayuda">Algunas cadenas informan solo el precio de lista al SEPA, sin las promos.</p>' : ''}</div>`;
 }
 
 // ───────────────────────── Ficha de producto ─────────────────────────
@@ -848,13 +1005,10 @@ function enlazarEventos() {
     } else if (t.dataset.sug) {
       $('#q').value = t.dataset.sug;
       buscar(true);
-    } else if (t.dataset.cadena) {
-      const c = t.dataset.cadena;
-      estado.cadenasOcultas.has(c) ? estado.cadenasOcultas.delete(c) : estado.cadenasOcultas.add(c);
-      guardar('cadenas_ocultas', [...estado.cadenasOcultas]);
-      t.setAttribute('aria-pressed', String(!estado.cadenasOcultas.has(c)));
-      renderResultados();
-      renderPortadaOfertas();
+    } else if ('cadenaFiltro' in t.dataset) {
+      estado.cadenaFiltro = t.dataset.cadenaFiltro || null;
+      renderChipsCadenas();
+      buscar(true);
     } else if (t.classList.contains('chip-rubro')) {
       estado.rubro = t.dataset.rubro || null;
       renderChipsRubros();
@@ -893,6 +1047,15 @@ function enlazarEventos() {
   });
   $('#ficha').addEventListener('click', (e) => { if (e.target === e.currentTarget) cerrarFicha(); });
   $('#escaner').addEventListener('close', cerrarEscaner);
+
+  $('#btn-pedido').addEventListener('click', armarPedidoCanasta);
+  $('#pedido-panel').addEventListener('change', (e) => {
+    if (e.target.matches('[data-pedido-item]')) actualizarTotalPedido();
+  });
+  $('#pedido-panel').addEventListener('click', (e) => {
+    if (e.target.closest('#pedido-cargar')) cargarPedidoAlChanguito();
+    else if (e.target.closest('#pedido-cerrar')) $('#pedido-panel').hidden = true;
+  });
 
   $('#ch-vaciar').addEventListener('click', () => {
     const copia = estado.changuito;
@@ -977,6 +1140,7 @@ const vecinos = iniciarVecinos({ H, conZona, paramZona, ciudadesDeZona, nombreCi
 
 // ───────────────────────── Inicio ─────────────────────────
 async function iniciar() {
+  try { localStorage.removeItem('cadenas_ocultas'); } catch { /* */ }
   renderSugerencias();
   renderChipsCadenas();
   renderChipsRubros();

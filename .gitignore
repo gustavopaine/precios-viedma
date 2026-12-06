@@ -17,3 +17,8 @@ precios.db-*
 
 # Fotos de reportes de vecinos
 fotos/
+
+# PDFs de Precios Testigos que se importan localmente
+datos/
+
+comercios-*.csv

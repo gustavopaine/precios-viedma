@@ -189,7 +189,15 @@ test('re-procesar el mismo zip no duplica filas', async () => {
 });
 
 test.after(() => {
-  for (const suf of ['', '-wal', '-shm']) fs.rmSync(process.env.DB_PATH + suf, { force: true });
+  // En Windows no se puede borrar un archivo abierto: si la base sigue
+  // abierta queda en la carpeta temporal y se ignora.
+  for (const suf of ['', '-wal', '-shm']) {
+    try {
+      fs.rmSync(process.env.DB_PATH + suf, { force: true });
+    } catch {
+      /* EBUSY en Windows */
+    }
+  }
 });
 
 test('matchTrackedSucursal distingue ciudades con la misma calle y "San Antonio" de otras provincias', () => {

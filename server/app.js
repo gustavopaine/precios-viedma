@@ -1,7 +1,7 @@
 // Definición de la app Express (rutas + middlewares). Separada de index.js
 // (que hace el listen y arranca el scheduler) para poder testear la API
 // levantándola en un puerto efímero con una DB temporal.
-require('dotenv').config();
+require('dotenv').config({ quiet: true });
 const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
@@ -137,7 +137,8 @@ app.get('/api/buscar', cachePublico(60), (req, res) => {
   const offset = entero(req.query.offset, 0, 0, 5000);
   const rubro = req.query.rubro ? String(req.query.rubro).slice(0, 40) : null;
   if (offset === 0) registrarEvento(db, 'busqueda', q);
-  res.json(consultas.buscarProductos({ q, orden, limit, offset, rubro, ciudades: ciudadesDe(req) }));
+  const cadena = req.query.cadena ? String(req.query.cadena).slice(0, 60) : null;
+  res.json(consultas.buscarProductos({ q, orden, limit, offset, rubro, cadena, ciudades: ciudadesDe(req) }));
 });
 
 // GET /api/producto/:id -> detalle vigente (o último dato conocido)
@@ -294,14 +295,16 @@ app.get('/api/baja', sinCache, (req, res) => {
     );
 });
 
-app.get('/api/config-publica', cachePublico(300), (req, res) => {
+app.get('/api/config-publica', cachePublico(60), (req, res) => {
   res.json({
     telegramBotUsername: process.env.TELEGRAM_BOT_USERNAME || null,
     mailHabilitado: !!(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS),
     cadenas: [...new Set(config.sucursales.map((s) => s.cadena))],
     ciudades: config.ciudades.map(({ id, nombre, zona }) => ({ id, nombre, zona })),
     zonas: config.zonas,
-    sucursales: config.sucursales.map(({ cadena, direccion, ciudad }) => ({ cadena, direccion, ciudad })),
+    // con_datos: si la sucursal tiene precios vigentes (Diarco hoy no informa
+    // al SEPA): la app no ofrece filtrar por cadenas sin datos.
+    sucursales: consultas.estadoSucursales(config.sucursales).map(({ cadena, direccion, ciudad, vigente }) => ({ cadena, direccion, ciudad, con_datos: vigente })),
   });
 });
 
@@ -392,8 +395,33 @@ app.get('/api/canasta.csv', cachePublico(300), (req, res) => {
   res.type('text/csv; charset=utf-8').attachment(`canasta-${ciudades ? ciudades.join('-') : 'zona'}.csv`).send('﻿' + lineas.join('\n'));
 });
 
+// ---- Pedido automático de canasta básica ----
+// GET /api/pedido-canasta?ciudades=comarca -> la opción más barata por
+// kilo/litro/unidad de cada producto básico, contando ofertas.
+app.get('/api/pedido-canasta', cachePublico(120), (req, res) => {
+  const { armarPedido, terminosPrefiltro } = require('./pedido');
+  const ciudades = ciudadesDe(req);
+  const vig = consultas.filtroVigente('', ciudades);
+  const terminos = terminosPrefiltro();
+  const filas = db
+    .prepare(
+      `SELECT * FROM precios WHERE ${vig.sql} AND (${terminos.map(() => 'busqueda LIKE ?').join(' OR ')})`
+    )
+    .all(...vig.params, ...terminos.map((t) => `%${t}%`))
+    .map((f) => ({ ...f, ciudad: config.ciudadDeSucursal(f.cadena, f.direccion) }));
+  const pedido = armarPedido(filas);
+  for (const it of pedido.items) {
+    for (const o of [it.mejor, ...it.alternativas].filter(Boolean)) o.ciudad = config.ciudadDeSucursal(o.cadena, o.direccion);
+  }
+  res.json(pedido);
+});
+
 // ---- Precios reportados por vecinos (etapa 2) ----
 require('./reportes').registrarRutas(app, { requiereToken, ciudadesDe, sinCache, entero, asegurarDispositivo });
+
+// ---- Mi negocio: comparar la lista de precios de un comercio con el mercado ----
+require('./negocio-rutas').registrarRutasNegocio(app, { requiereToken, ciudadesDe, sinCache, asegurarDispositivo });
+require('./folletos').registrarRutasFolletos(app, { requiereToken, sinCache });
 
 // ---- Métricas (protegidas con METRICAS_TOKEN si está definido) ----
 app.get('/api/metricas', sinCache, (req, res) => {
@@ -412,6 +440,16 @@ app.get('/api/metricas', sinCache, (req, res) => {
 
 // ---- Estáticos ----
 const publicDir = path.join(__dirname, '..', 'public');
+// pdf.js (para leer folletos en PDF en el navegador), servido desde node_modules.
+app.use(
+  '/vendor/pdfjs',
+  express.static(require('path').join(path.dirname(require.resolve('pdfjs-dist/package.json')), 'legacy', 'build'), {
+    maxAge: '30d',
+    setHeaders: (res, archivo) => {
+      if (archivo.endsWith('.mjs')) res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+    },
+  })
+);
 app.use(
   express.static(publicDir, {
     extensions: ['html'],

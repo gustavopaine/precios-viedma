@@ -6,7 +6,7 @@
 //    de una actualización, el HTML nuevo nunca convive con el JS viejo
 //    (antes el JS salía de la caché y la app nueva se veía a medias).
 //  - Fuentes e íconos (no cambian): caché primero.
-const CACHE = 'precios-viedma-v7';
+const CACHE = 'precios-viedma-v13';
 const SHELL = [
   '/', '/index.html', '/canasta', '/canasta.html', '/css/app.css', '/js/app.js', '/js/util.js', '/js/vecinos.js', '/js/canasta.js', '/js/tema.js', '/js/sw-register.js',
   '/manifest.json', '/icons/icon.svg',

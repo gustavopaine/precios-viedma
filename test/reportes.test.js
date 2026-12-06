@@ -49,8 +49,20 @@ test.before(async () => {
 
 test.after(() => {
   server?.close();
-  for (const suf of ['', '-wal', '-shm']) fs.rmSync(process.env.DB_PATH + suf, { force: true });
-  fs.rmSync(process.env.FOTOS_DIR, { recursive: true, force: true });
+  // En Windows no se puede borrar un archivo abierto: si la base sigue
+  // abierta queda en la carpeta temporal y se ignora.
+  for (const suf of ['', '-wal', '-shm']) {
+    try {
+      fs.rmSync(process.env.DB_PATH + suf, { force: true });
+    } catch {
+      /* EBUSY en Windows */
+    }
+  }
+  try {
+    fs.rmSync(process.env.FOTOS_DIR, { recursive: true, force: true });
+  } catch {
+    /* EBUSY en Windows */
+  }
 });
 
 const req = async (p, { method = 'GET', token, body, raw, tipo } = {}) => {
@@ -101,6 +113,9 @@ test('parsearRespuesta valida y recorta lo que devuelve la IA', () => {
 });
 
 test('extraerPrecios arma bien el pedido a la API y no sigue instrucciones de la imagen', async () => {
+  // Fuerza Anthropic aunque el .env del usuario tenga GROQ_API_KEY.
+  const previo = process.env.EXTRACTOR_PROVEEDOR;
+  process.env.EXTRACTOR_PROVEEDOR = 'anthropic';
   process.env.ANTHROPIC_API_KEY = 'clave-de-prueba';
   let pedido;
   const fetchFalso = async (url, opts) => {
@@ -114,6 +129,8 @@ test('extraerPrecios arma bien el pedido a la API y no sigue instrucciones de la
   };
   const r = await extraerPrecios(Buffer.from([0xff, 0xd8, 0xff]), { fetchImpl: fetchFalso });
   delete process.env.ANTHROPIC_API_KEY;
+  if (previo === undefined) delete process.env.EXTRACTOR_PROVEEDOR;
+  else process.env.EXTRACTOR_PROVEEDOR = previo;
   assert.equal(pedido.url, 'https://api.anthropic.com/v1/messages');
   assert.equal(pedido.opts.headers['x-api-key'], 'clave-de-prueba');
   assert.equal(pedido.opts.headers['anthropic-version'], '2023-06-01');
@@ -211,4 +228,52 @@ test('flujo completo: comercio, foto sin GPS, reporte, búsqueda por zona, votos
   assert.equal((await req(`/api/reportes/${id}`, { method: 'DELETE', token: T2 })).status, 404);
   assert.equal((await req(`/api/reportes/${id}`, { method: 'DELETE', token: T1 })).status, 200);
   assert.equal((await req(f.body.url)).status, 404);
+});
+
+test('folletos: Hipertehuelche y Diarco precargados, publicación en lote y vencimiento', async () => {
+  const comercios = (await req('/api/comercios?ciudades=viedma')).body;
+  const hiper = comercios.find((c) => c.nombre === 'Hipertehuelche');
+  assert.ok(hiper);
+  assert.ok(comercios.find((c) => c.nombre === 'Diarco' && !c.sepa));
+
+  const manana = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const r = await req('/api/reportes/lote', {
+    method: 'POST',
+    token: T3,
+    body: {
+      comercio_id: hiper.id,
+      rubro: 'Almacén',
+      vence_en: manana,
+      items: [
+        { producto: 'Yerba Playadito 1 kg', precio: 3999 },
+        { producto: 'Aceite Cocinero 1,5 l', precio: '5.499,00', precio_lista: 6200 },
+        { producto: '', precio: 100 }, // sin nombre: se descarta
+        { producto: 'Fideos', precio: 'gratis' }, // precio inválido: se descarta
+      ],
+    },
+  });
+  assert.equal(r.status, 201);
+  assert.equal(r.body.publicados, 2);
+  assert.equal(r.body.descartados.length, 2);
+
+  const lista = (await req('/api/reportes?q=playadito&ciudades=viedma')).body;
+  assert.equal(lista.total, 1);
+  assert.equal(lista.resultados[0].fuente, 'folleto');
+  assert.equal(lista.resultados[0].vence_en, manana);
+  assert.equal(lista.resultados[0].comercio.nombre, 'Hipertehuelche');
+
+  // Un folleto vencido deja de mostrarse
+  const db = require('../server/db');
+  db.prepare("UPDATE reportes SET vence_en = '2020-01-01' WHERE producto LIKE 'Yerba Playadito%'").run();
+  assert.equal((await req('/api/reportes?q=playadito')).body.total, 0);
+
+  // Fecha de vencimiento inválida o demasiado lejana se ignora
+  const { fechaVencimiento } = require('../server/reportes');
+  assert.equal(fechaVencimiento('2099-01-01'), null);
+  assert.equal(fechaVencimiento('ayer'), null);
+  assert.equal(fechaVencimiento(manana), manana);
+
+  // Lote vacío o comercio inválido
+  assert.equal((await req('/api/reportes/lote', { method: 'POST', token: T3, body: { comercio_id: hiper.id, items: [] } })).status, 400);
+  assert.equal((await req('/api/reportes/lote', { method: 'POST', token: T3, body: { comercio_id: 999999, items: [{ producto: 'X', precio: 1 }] } })).status, 400);
 });

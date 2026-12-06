@@ -184,6 +184,55 @@ db.exec(`
   );
 `);
 
+agregarColumnaSiFalta('reportes', 'vence_en', 'TEXT');
+agregarColumnaSiFalta('reportes', 'url', 'TEXT'); // precios leídos de la web de la tienda
+
+// ── Directorio de comercios (v2.6) ──
+// Datos de contacto y origen (OpenStreetMap, vecinos, el propio comercio) y,
+// si el comercio tiene tienda online, de dónde se leen sus precios.
+for (const [col, tipo] of [
+  ['telefono', 'TEXT'],
+  ['web', 'TEXT'],
+  ['instagram', 'TEXT'],
+  ['facebook', 'TEXT'], // ruta de la página: facebook.com/<esto>
+  ['tiktok', 'TEXT'], // usuario sin @
+  ['redes_revisado', 'TEXT'], // fecha en que se buscaron sus redes
+  ['lat', 'REAL'],
+  ['lon', 'REAL'],
+  ['osm_id', 'TEXT'],
+  ['origen', 'TEXT'], // sepa | osm | vecino | testigo
+  ['tienda_url', 'TEXT'], // catálogo online desde donde se leen precios
+  ['tienda_plataforma', 'TEXT'], // tiendanube | shopify | woocommerce | jsonld
+  ['tienda_estado', 'TEXT'], // ok | sin_catalogo | robots | error | pendiente
+  ['tienda_detalle', 'TEXT'],
+  ['tienda_productos', 'INTEGER'],
+  ['tienda_actualizado', 'TEXT'],
+]) {
+  agregarColumnaSiFalta('comercios', col, tipo);
+}
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_comercios_osm ON comercios(osm_id) WHERE osm_id IS NOT NULL');
+db.exec(`CREATE TABLE IF NOT EXISTS limites_diarios (
+  fecha TEXT NOT NULL, dispositivo_token TEXT NOT NULL, tipo TEXT NOT NULL, veces INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (fecha, dispositivo_token, tipo)
+)`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_reportes_fuente ON reportes(comercio_id, fuente)');
+
+// "Mi negocio": listas de precios de comerciantes (privadas por dispositivo).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS negocio_listas (
+    id TEXT PRIMARY KEY,
+    dispositivo_token TEXT NOT NULL,
+    nombre TEXT NOT NULL,
+    columnas TEXT NOT NULL,
+    filas TEXT NOT NULL,
+    mapeo TEXT NOT NULL,
+    total_filas INTEGER NOT NULL,
+    creado_en TEXT NOT NULL,
+    actualizado_en TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_negocio_token ON negocio_listas(dispositivo_token);
+`); // fecha (YYYY-MM-DD) en que deja de valer, para folletos
+
 db.exec('CREATE INDEX IF NOT EXISTS idx_precios_rubro ON precios(rubro)');
 db.exec('CREATE INDEX IF NOT EXISTS idx_seguidos_token ON seguidos(dispositivo_token)');
 // idx_precios_nombre ya no se usa (la búsqueda va por `busqueda`); se

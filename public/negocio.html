@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex" />
+<title>Mi negocio · Precios Viedma</title>
+<link rel="stylesheet" href="/css/app.css" />
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+<meta name="theme-color" content="#15233F" />
+<script src="/js/tema.js"></script>
+</head>
+<body class="sin-tabs">
+  <header class="topbar">
+    <a class="marca" href="/"><img src="/icons/icon.svg" alt="" width="32" height="32" /><span>Precios Viedma</span></a>
+    <a class="btn btn-secundario btn-chico" href="/" style="margin-left:auto">Ir al comparador</a>
+  </header>
+  <main id="contenido" class="negocio">
+    <h1>Mi negocio</h1>
+    <p class="bajada">Subí tu lista de precios y te mostramos, producto por producto, cuánto cobra la competencia de la zona. Te sugerimos precios nuevos y te devolvemos tu mismo Excel actualizado.</p>
+
+    <!-- Paso 1 -->
+    <section class="paso" id="paso-subir" aria-labelledby="t-subir">
+      <h2 id="t-subir"><span class="paso-num" aria-hidden="true">1</span> Tu lista de precios</h2>
+      <label class="zona-subida" for="archivo">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+        <span><strong>Elegí tu Excel o CSV</strong><br /><span class="ayuda">Tal como lo exporta tu sistema. Hasta 5.000 productos.</span></span>
+      </label>
+      <input id="archivo" type="file" accept=".xlsx,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" class="sr-only" />
+      <p id="estado-subida" class="ayuda" aria-live="polite"></p>
+      <div id="mis-listas"></div>
+      <p class="ayuda">Tu lista es privada: queda guardada solo para este dispositivo y nadie más la ve.</p>
+    </section>
+
+    <!-- Paso 2 -->
+    <section class="paso" id="paso-columnas" aria-labelledby="t-columnas" hidden>
+      <h2 id="t-columnas"><span class="paso-num" aria-hidden="true">2</span> Revisá las columnas</h2>
+      <p class="ayuda">Las reconocimos solas. Corregí si alguna está mal.</p>
+      <div id="mapeo" class="mapeo"></div>
+      <div class="tabla-scroll"><table class="tabla tabla-muestra" id="muestra"></table></div>
+      <button type="button" class="btn" id="btn-comparar">Comparar con el mercado</button>
+      <p id="error-mapeo" class="error-form" role="alert"></p>
+    </section>
+
+    <!-- Paso 3 -->
+    <section class="paso" id="paso-resultados" aria-labelledby="t-resultados" hidden>
+      <h2 id="t-resultados"><span class="paso-num" aria-hidden="true">3</span> Tus precios frente al mercado</h2>
+      <div class="controles-negocio">
+        <label class="campo">Zona
+          <select id="zona"></select>
+        </label>
+        <label class="campo">Cómo sugerir el precio
+          <select id="estrategia">
+            <option value="promedio">Igualar el promedio de la zona</option>
+            <option value="debajo_promedio">Un poco debajo del promedio</option>
+            <option value="minimo">Igualar al más barato</option>
+            <option value="margen">Margen sobre mi costo</option>
+          </select>
+        </label>
+        <label class="campo" id="campo-pct" hidden><span id="label-pct">Porcentaje</span>
+          <span class="campo-pesos"><input id="pct" type="number" min="0" max="300" step="1" value="3" inputmode="numeric" /><span aria-hidden="true">%</span></span>
+        </label>
+        <label class="campo">Redondear a
+          <select id="redondeo">
+            <option value="1">Sin redondear</option>
+            <option value="10" selected>$10</option>
+            <option value="50">$50</option>
+            <option value="100">$100</option>
+          </select>
+        </label>
+        <label class="campo">Cambios
+          <select id="limite">
+            <option value="ambos">Subir y bajar</option>
+            <option value="solo_subir">Solo subir (actualizar por inflación)</option>
+            <option value="solo_bajar">Solo bajar</option>
+          </select>
+        </label>
+      </div>
+      <div id="resumen" class="canasta-resumen" aria-live="polite"></div>
+      <div class="chips" id="filtros" role="group" aria-label="Mostrar"></div>
+      <div id="tabla-resultados"></div>
+      <div class="acciones-fila descarga">
+        <button type="button" class="btn" id="btn-excel">Descargar mi Excel con precios sugeridos</button>
+        <button type="button" class="btn btn-texto" id="btn-columnas">Cambiar columnas</button>
+      </div>
+      <p class="ayuda">Los precios del mercado son los de lista del SEPA (sin promos), los publicados en las webs de los comercios de la zona y los reportados por vecinos y folletos de los últimos 60 días. El «testigo provincial» es lo que paga el Gobierno de Río Negro: se muestra como referencia y no entra en el promedio. Revisá las coincidencias marcadas como «media» antes de cambiar el precio.</p>
+    </section>
+  </main>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <script type="module" src="/js/negocio.js"></script>
+</body>
+</html>

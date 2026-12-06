@@ -94,3 +94,26 @@ test('cantidades inválidas o ausentes cuentan como 1', () => {
   const r2 = calcularChanguito(filas3x3, ['P1'], { P1: -2 });
   assert.equal(r2.dividido.total, 90);
 });
+
+test('enDos: mejor combinación de 2 sucursales cuando repartir en más no es práctico', () => {
+  const f = (cadena, id, precio) => ({ cadena, direccion: cadena, producto_id: id, precio_lista: precio });
+  const filas = [
+    f('A', 'P1', 100), f('A', 'P2', 200), f('A', 'P3', 300),
+    f('B', 'P1', 80), f('B', 'P2', 210), f('B', 'P3', 310),
+    f('C', 'P1', 120), f('C', 'P2', 150), f('C', 'P3', 320),
+    f('D', 'P1', 130), f('D', 'P2', 230), f('D', 'P3', 250),
+  ];
+  const r = calcularChanguito(filas, ['P1', 'P2', 'P3']);
+  assert.equal(r.dividido.paradas, 3); // B, C, D
+  assert.equal(r.enDos.sucursales.length, 2);
+  assert.equal(r.enDos.disponibles, 3);
+  // la mejor de 2 es mejor que la mejor de 1 (A: 600)
+  assert.ok(r.enDos.total < 600);
+  assert.ok(r.enDos.ahorro > 0);
+});
+
+test('promo "llevando 2" aplica en el changuito solo con cantidad 2', () => {
+  const filas = [{ cadena: 'A', direccion: 'A', producto_id: 'P1', precio_lista: 1000, precio_promo1: 750, leyenda_promo1: 'Llevando 2 el 2do al 50%' }];
+  assert.equal(calcularChanguito(filas, ['P1'], { P1: 1 }).dividido.total, 1000);
+  assert.equal(calcularChanguito(filas, ['P1'], { P1: 2 }).dividido.total, 1500);
+});

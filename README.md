@@ -19,6 +19,20 @@ Nacional todos los días.
   condición ("Llevando 2, el 2do al 50%"), el **precio por kg/litro** y cuánto
   más caro es cada súper.
 - **Ficha de producto** con un gráfico de la evolución del precio por cadena y un link para compartir.
+- **Pedido de canasta básica** automático: lo más barato por kilo o litro de
+  hoy en tu zona, contando ofertas, con la mejor combinación de 2 súper.
+- **Comercios de la zona**: directorio de comercios de las 4 ciudades
+  (OpenStreetMap + vecinos) y precios leídos todos los días de las tiendas
+  online de los comercios (Tiendanube, Shopify, WooCommerce), más los
+  Precios Testigos del Gobierno de Río Negro.
+  Comandos: `npm run directorio`, `npm run tiendas`,
+  `npm run tiendas -- --probar https://tienda.com.ar`,
+  `npm run testigos -- archivo.pdf`.
+- **Folletos y revistas completos**: PDF, varias fotos o el enlace del
+  folleto; la IA lee todas las páginas y se publica todo de una vez.
+- **Mi negocio** (para comerciantes): subís tu lista de precios en Excel o
+  CSV y ves cuánto cobra la competencia de la zona por cada producto, con
+  precios sugeridos y tu Excel actualizado para descargar.
 - **Changuito con cantidades**: total en cada sucursal, la opción "todo en un
   solo lugar" como ticket, y la **hoja de ruta** si conviene repartir la compra.
   Se puede compartir por link o copiar como texto.
@@ -53,7 +67,7 @@ npm run start:demo  # levanta la app usando demo.db
 
 | Comando | Qué hace |
 |---|---|
-| `npm test` | 98 tests (lógica, sync contra un zip con la estructura real de SEPA, API completa) |
+| `npm test` | 140 tests (lógica, sync contra un zip con la estructura real de SEPA, API completa) |
 | `npm run sync -- --archivo sepa.zip` | Procesa un zip de SEPA ya descargado |
 | `npm run check-alertas` | Manda los avisos de baja (sin SMTP/Telegram: modo prueba, solo loguea) |
 | `npm run backfill-rubro` | Recalcula el rubro de todas las filas |

@@ -2,7 +2,7 @@
 // datos fijos. `filas` son filas de `precios` ya filtradas a lo vigente.
 // `cantidades` (opcional) es { producto_id: n } - antes el changuito no
 // tenía cantidades y "3 leches" se calculaba como 1.
-const { mejorPrecio } = require('./precio');
+const { precioParaCantidad } = require('./precio');
 
 function cantidadDe(cantidades, id) {
   const n = Number(cantidades?.[id]);
@@ -14,7 +14,8 @@ function calcularChanguito(filas, ids, cantidades = {}) {
   const mejorGlobal = {};
 
   for (const fila of filas) {
-    const precio = mejorPrecio(fila);
+    // Promos "llevando 2" solo si en el changuito hay esa cantidad.
+    const precio = precioParaCantidad(fila, cantidadDe(cantidades, fila.producto_id));
     if (precio === undefined) continue;
 
     const key = `${fila.cadena}|${fila.direccion}`;
@@ -66,7 +67,40 @@ function calcularChanguito(filas, ids, cantidades = {}) {
       }
     : null;
 
-  return { totales, dividido, ahorro };
+  // Repartir en 8 súper no es práctico: se busca también la mejor
+  // combinación de DOS sucursales (la que cubre más productos y, entre esas,
+  // la más barata), y solo se muestra si ahorra algo respecto de una sola.
+  let enDos = null;
+  const sucs = Object.values(porSucursal);
+  for (let i = 0; i < sucs.length; i++) {
+    for (let j = i + 1; j < sucs.length; j++) {
+      const a = sucs[i];
+      const b = sucs[j];
+      const detalle = [];
+      for (const id of ids) {
+        const pa = a.precios[id];
+        const pb = b.precios[id];
+        if (pa === undefined && pb === undefined) continue;
+        const usaA = pb === undefined || (pa !== undefined && pa <= pb);
+        const s = usaA ? a : b;
+        detalle.push({ producto_id: id, cantidad: cantidadDe(cantidades, id), precio: usaA ? pa : pb, cadena: s.cadena, direccion: s.direccion });
+      }
+      // Si una de las dos no aporta nada, no es una combinación real.
+      if (new Set(detalle.map((d) => d.direccion + d.cadena)).size < 2) continue;
+      const total = detalle.reduce((sum, d) => sum + d.precio * d.cantidad, 0);
+      const cand = { total, disponibles: detalle.length, de: ids.length, detalle, sucursales: [a, b].map((x) => ({ cadena: x.cadena, direccion: x.direccion })) };
+      if (!enDos || cand.disponibles > enDos.disponibles || (cand.disponibles === enDos.disponibles && cand.total < enDos.total)) enDos = cand;
+    }
+  }
+  if (enDos) {
+    enDos.faltantes = ids.filter((id) => !enDos.detalle.some((d) => d.producto_id === id));
+    const base = totales[0];
+    enDos.ahorro = base && base.disponibles === enDos.disponibles ? base.total - enDos.total : null;
+    // Solo vale la pena si cubre más productos o ahorra.
+    if (!(enDos.disponibles > (base?.disponibles || 0) || (enDos.ahorro && enDos.ahorro > 0.5))) enDos = null;
+  }
+
+  return { totales, dividido, ahorro, enDos };
 }
 
 module.exports = { calcularChanguito, cantidadDe };

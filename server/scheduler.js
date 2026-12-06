@@ -95,6 +95,14 @@ async function chequearYCorrerSinLock() {
   console.log('[scheduler] Corriendo sync diario...');
   const syncOk = await correrScript('sync.js');
   await correrScript('check-alertas.js'); // corre igual aunque el sync haya fallado - puede haber datos de días anteriores para chequear
+  // Comercios con web y Precios Testigos (v2.6). Sus fallas no frenan el sync:
+  // cada tienda guarda su propio estado de error.
+  if (process.env.TIENDAS_DESACTIVADAS !== '1') {
+    const sinDirectorio = !db.prepare("SELECT 1 FROM comercios WHERE origen = 'osm' LIMIT 1").get();
+    if (sinDirectorio || new Date().getUTCDay() === 1) await correrScript('directorio.js'); // los lunes
+    await correrScript('tiendas.js');
+  }
+  await correrScript('testigos.js');
   if (syncOk) {
     marcarCorridoHoy();
     console.log('[scheduler] Sync diario terminado.');

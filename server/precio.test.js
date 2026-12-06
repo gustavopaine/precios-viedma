@@ -36,3 +36,24 @@ test('presentacionLegible arma cantidad + unidad', () => {
   assert.equal(presentacionLegible('1000', 'GR'), '1 kg');
   assert.equal(presentacionLegible('2250', 'CC'), '2,25 l');
 });
+
+const { unidadesMinimasPromo, precioParaCantidad } = require('./precio');
+
+test('unidadesMinimasPromo entiende las leyendas típicas de SEPA', () => {
+  assert.equal(unidadesMinimasPromo('Llevando 2, el 2do al 50%'), 2);
+  assert.equal(unidadesMinimasPromo('LLEVANDO 3 UN 20% OFF'), 3);
+  assert.equal(unidadesMinimasPromo('2x1'), 2);
+  assert.equal(unidadesMinimasPromo('3 X 2'), 3);
+  assert.equal(unidadesMinimasPromo('2DA UNIDAD AL 70%'), 2);
+  assert.equal(unidadesMinimasPromo('Segunda unidad 50%'), 2);
+  assert.equal(unidadesMinimasPromo('Precio promo con tarjeta'), 1);
+  assert.equal(unidadesMinimasPromo(null), 1);
+});
+
+test('precioParaCantidad: la promo "llevando 2" no cuenta si llevás 1', () => {
+  const f = { precio_lista: 1000, precio_promo1: 750, leyenda_promo1: 'Llevando 2, el 2do al 50%' };
+  assert.equal(precioParaCantidad(f, 1), 1000);
+  assert.equal(precioParaCantidad(f, 2), 750);
+  const tarjeta = { precio_lista: 1000, precio_promo1: 880, leyenda_promo1: 'Con tarjeta' };
+  assert.equal(precioParaCantidad(tarjeta, 1), 880);
+});

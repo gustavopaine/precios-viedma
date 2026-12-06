@@ -1,5 +1,128 @@
 # Changelog
 
+## 2.7.0
+
+### Folletos y revistas de ofertas completos
+
+- Al reportar un precio, nueva opción **«¿Es un folleto o una revista de
+  varias páginas?»**: se sube el **PDF** o **varias fotos juntas**, o se pega
+  el **enlace** donde está publicado (un PDF, una imagen o la página de
+  ofertas del comercio: la app encuentra los PDF e imágenes que tiene).
+- Cada página se convierte en foto en el propio celular (pdf.js) y la lee la
+  IA; todos los productos quedan en una sola lista, con el número de página,
+  para destildar los mal leídos y publicar de una vez con su vencimiento.
+- Hasta 24 páginas por folleto. Topes diarios por dispositivo: 60 fotos y
+  40 lecturas con IA (configurables con FOTOS_MAX_POR_DIA y
+  EXTRACTOR_MAX_POR_DIA).
+- Las descargas pasan por las mismas protecciones que el lector de tiendas
+  (solo sitios públicos, robots.txt, 30 MB máximo). Facebook e Instagram no
+  permiten descargar: se usan capturas de pantalla.
+
+## 2.6.2
+
+- Directorio: Facebook y TikTok de cada comercio (además de web e Instagram).
+- `npm run redes -- exportar` arma un CSV con los comercios para buscarles
+  web y redes; `npm run redes -- importar archivo.csv` lo vuelve a cargar
+  sin pisar lo que ya había.
+
+## 2.6.1
+
+- Directorio: la importación de OpenStreetMap espera hasta 2 minutos por
+  ciudad, reintenta y prueba otros servidores públicos si uno está saturado.
+- Sin los mensajes «injected env… tip» de dotenv en la consola.
+
+## 2.6.0
+
+### Comercios de toda la zona, de todos los rubros
+
+- La pestaña **Vecinos** pasa a llamarse **Comercios** y suma un
+  **directorio de comercios** de Viedma, Patagones, San Antonio Oeste y Las
+  Grutas: ropa, calzado, ferreterías, corralones, metalúrgicas, mueblerías,
+  librerías, almacenes… con dirección, teléfono, web, Instagram y «Cómo
+  llegar». Se importa de **OpenStreetMap** (datos abiertos) una vez por
+  semana; los vecinos o el propio comercio pueden sumar la web o el Instagram.
+- **Lector de tiendas online**: si un comercio tiene tienda en Tiendanube,
+  Shopify, WooCommerce o una web con datos de producto, la app lee sus
+  precios **todos los días** y los muestra como «Web del comercio» (en
+  Comercios, en la búsqueda y en Mi negocio). Respeta robots.txt, se
+  identifica y espera entre pedidos; nunca accede a la red local
+  (protección anti-SSRF en cada redirección).
+- **Precios Testigos de Río Negro**: importador de los PDF del Gobierno
+  provincial (construcción, librería, limpieza, alimentos, tecnología).
+  `node server/testigos.js archivo.pdf` o dejarlos en `datos/testigos/`.
+  Se muestran como referencia («lo que pagó el Estado») y en Mi negocio van
+  en una columna aparte, sin mezclarse con el promedio de la zona.
+- Rubros nuevos: **Muebles y colchones** y **Librería**.
+- Filtros de origen del precio: webs de comercios, vecinos, precio testigo.
+- Google Maps no se usa como fuente: sus condiciones no permiten copiar su
+  listado de negocios.
+
+## 2.5.0
+
+### Mi negocio (para comerciantes)
+
+- Nueva página **/negocio**: el comerciante sube su lista de precios en
+  **Excel (.xlsx) o CSV** tal como la exporta su sistema (incluso los CSV
+  de Excel de Windows con «;» y tildes). La app reconoce sola las columnas
+  (descripción, precio de venta, costo, código, código de barras, rubro).
+- Para cada producto busca el mismo artículo en el mercado de la zona: por
+  **código de barras** (exacto) o por **nombre + tamaño** (no confunde 900 ml
+  con 1,5 l). Fuentes: precios de lista del SEPA y precios de vecinos y
+  folletos de los últimos 60 días.
+- Muestra mínimo, promedio y máximo de la zona, dónde está más barato y si
+  cada precio está **más caro, más barato o en línea** con la competencia.
+- **Precios sugeridos** con estrategia (igualar el promedio, un % debajo
+  del promedio, igualar al más barato o margen sobre costo), redondeo
+  ($10/$50/$100) y límite (solo subir / solo bajar). Nunca sugiere vender
+  por debajo del costo.
+- **Descarga de su mismo Excel** con columnas nuevas: precio sugerido,
+  cambio %, comparación con el mercado y contra qué producto se comparó.
+- Las listas son privadas por dispositivo (hasta 10, de 5.000 productos).
+
+### Seguridad
+- Dependencias actualizadas: se corrigen las vulnerabilidades crítica y
+  altas que marcaba `npm audit` (express, body-parser, proxy-addr,
+  nodemailer, qs) y la de csv-parse.
+
+## 2.4.0
+
+- **Folletos de ofertas**: al subir la foto de un folleto (de Facebook,
+  Instagram, WhatsApp o el de papel), la IA lee todos los productos y se
+  publican **todos juntos** con un botón. Se puede destildar lo mal leído.
+  Cada precio queda marcado "del folleto de ofertas" con su fecha de
+  vigencia (la lee del folleto si la trae; si no, 7 días) y **desaparece
+  solo al vencer**.
+- **Hipertehuelche y Diarco** quedan precargados en la lista de comercios:
+  no informan al SEPA, así que sus precios llegan por folletos y reportes.
+- Tope diario de reportes por dispositivo: 150 productos (un folleto puede
+  traer muchos).
+
+## 2.3.1
+
+- Los botones de cadena en Buscar ahora **muestran solo esa cadena** (con
+  "Todos los súper" para volver). Antes la ocultaban, y el navegador lo
+  recordaba: por eso Changomás o Simplicity "desaparecían".
+- La búsqueda filtrada por cadena la resuelve el servidor (resultados completos).
+- Las ofertas de una cadena se piden al servidor: antes salían de las 150
+  mejores de la zona y una cadena con descuentos chicos quedaba vacía.
+- Las cadenas sin precios vigentes (Diarco, que no informa al SEPA) ya no se
+  ofrecen como filtro.
+
+## 2.3.0
+
+- **Pedido de canasta básica**: botón "Armar pedido" en el Changuito. Para
+  18 productos básicos (aceite, arroz, fideos, azúcar, yerba, leche, harina,
+  pan, huevos, polenta, puré, sal, papel higiénico, jabón en polvo,
+  detergente, lavandina, jabón de tocador, pasta dental) elige la marca y el
+  tamaño **más baratos por kilo, litro o unidad** en tu zona, contando
+  ofertas. Se puede destildar lo que no hace falta y cargarlo al changuito.
+- **Promos condicionadas**: "Llevando 2, el 2do al 50%", "2x1", "3x2"… solo
+  se aplican si llevás esa cantidad, tanto en el pedido como en el changuito.
+- **Comprando en 2 lugares**: el changuito busca la mejor combinación de dos
+  súper. El reparto en muchos lugares queda como dato secundario.
+- Ofertas: si no hay conexión con el servidor, lo dice en vez de "no hay ofertas".
+- El encabezado entra en una línea en pantallas de notebook.
+
 ## 2.2.0
 
 ### Precios de vecinos

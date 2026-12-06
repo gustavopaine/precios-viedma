@@ -31,7 +31,15 @@ test.before(async () => {
 
 test.after(() => {
   server?.close();
-  for (const suf of ['', '-wal', '-shm']) fs.rmSync(process.env.DB_PATH + suf, { force: true });
+  // En Windows no se puede borrar un archivo abierto: si la base sigue
+  // abierta queda en la carpeta temporal y se ignora.
+  for (const suf of ['', '-wal', '-shm']) {
+    try {
+      fs.rmSync(process.env.DB_PATH + suf, { force: true });
+    } catch {
+      /* EBUSY en Windows */
+    }
+  }
 });
 
 const get = (p, h = {}) => fetch(base + p, { headers: h });
@@ -206,4 +214,26 @@ test('config pública trae ciudades y zonas; el dispositivo guarda su zona', asy
   const h = { 'X-Dispositivo-Token': TOKEN };
   await json('/api/dispositivo/ciudades', { method: 'PUT', headers: h, body: JSON.stringify({ ciudades: ['golfo'] }) });
   assert.deepEqual((await json('/api/dispositivo', { headers: h })).body.ciudades.sort(), ['las-grutas', 'sao']);
+});
+
+test('GET /api/pedido-canasta arma el pedido con lo más barato por unidad en la zona', async () => {
+  const { body } = await json('/api/pedido-canasta?ciudades=comarca');
+  assert.ok(body.encontrados >= 8);
+  assert.ok(body.total > 0);
+  const aceite = body.items.find((i) => i.id === 'aceite');
+  assert.ok(aceite.mejor.unitario > 0);
+  assert.ok(['viedma', 'patagones'].includes(aceite.mejor.ciudad));
+  const golfo = (await json('/api/pedido-canasta?ciudades=golfo')).body;
+  for (const i of golfo.items.filter((x) => x.mejor)) assert.ok(['sao', 'las-grutas'].includes(i.mejor.ciudad));
+});
+
+test('búsqueda filtrada por cadena y config pública marca sucursales sin datos', async () => {
+  const { body } = await json('/api/buscar?q=leche&cadena=' + encodeURIComponent('La Anónima'));
+  assert.ok(body.total > 0);
+  for (const p of body.resultados) assert.ok(p.precios.every((x) => x.cadena === 'La Anónima'));
+  const c = (await json('/api/config-publica')).body;
+  assert.equal(c.sucursales.find((s) => s.cadena === 'Diarco').con_datos, false);
+  assert.equal(c.sucursales.find((s) => s.cadena === 'La Anónima').con_datos, true);
+  const of = (await json('/api/ofertas?cadena=Simplicity&limit=5')).body;
+  assert.ok(of.every((o) => o.cadena === 'Simplicity'));
 });

@@ -132,7 +132,7 @@ const ORDENES = {
   nombre: (a, b) => a.producto.localeCompare(b.producto, 'es'),
 };
 
-function buscarProductos({ q, orden = 'relevancia', limit = 40, offset = 0, rubro = null, ciudades = null }) {
+function buscarProductos({ q, orden = 'relevancia', limit = 40, offset = 0, rubro = null, ciudades = null, cadena = null }) {
   const terminos = terminosDeBusqueda(q);
   const soloDigitos = /^\d{6,14}$/.test(String(q).trim());
   if (!terminos.length && !soloDigitos) return { total: 0, resultados: [], terminos: [] };
@@ -154,10 +154,14 @@ function buscarProductos({ q, orden = 'relevancia', limit = 40, offset = 0, rubr
     condiciones.push('rubro = ?');
     params.push(rubro);
   }
+  if (cadena) {
+    condiciones.push('cadena = ?');
+    params.push(cadena);
+  }
 
   // Tope duro de filas para que una búsqueda muy genérica ("de") no traiga
   // la tabla entera a memoria.
-  const rows = db.prepare(`SELECT * FROM precios WHERE ${condiciones.join(' AND ')} LIMIT 6000`).all(...params);
+  const rows = db.prepare(`SELECT * FROM precios WHERE ${condiciones.join(' AND ')} LIMIT 15000`).all(...params);
   let productos = agruparProductos(rows);
 
   if (orden === 'relevancia' || !ORDENES[orden]) {
