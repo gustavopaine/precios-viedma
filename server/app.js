@@ -413,9 +413,12 @@ app.use(
   express.static(publicDir, {
     extensions: ['html'],
     setHeaders(res, filePath) {
-      // HTML y SW siempre revalidan (así un deploy llega enseguida); el resto 1 hora.
-      if (/\.(html)$/.test(filePath) || filePath.endsWith('sw.js')) res.set('Cache-Control', 'no-cache');
-      else res.set('Cache-Control', 'public, max-age=3600');
+      // HTML, JS, CSS y manifest siempre revalidan con el servidor (ETag: si
+      // no cambiaron, la respuesta es un 304 vacío). Antes JS/CSS se
+      // guardaban 1 hora y, después de actualizar, el HTML nuevo convivía
+      // con el JS viejo. Fuentes e íconos no cambian: 30 días.
+      if (/\.(html|js|css|json|webmanifest)$/.test(filePath)) res.set('Cache-Control', 'no-cache');
+      else res.set('Cache-Control', 'public, max-age=2592000');
     },
   })
 );
