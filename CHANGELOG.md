@@ -20,9 +20,11 @@
   nada invita a reportarlo.
 - **Privacidad:** las fotos se achican en el celular y se guardan sin
   metadatos (sin la ubicación GPS). Se pide tapar DNI y tarjetas.
-- **Costo de la IA acotado:** 20 fotos por dispositivo por día, con el modelo
-  más barato (una fracción de centavo de dólar por foto). Sin
-  `ANTHROPIC_API_KEY`, todo funciona igual con carga manual.
+- **IA gratis para empezar:** el lector usa **Groq** (plan gratis, sin
+  tarjeta) con `GROQ_API_KEY`. Más adelante se puede pasar a Claude
+  (`ANTHROPIC_API_KEY`, centavos por foto) sin tocar código. Tope de 20
+  fotos por dispositivo por día. Sin ninguna clave, todo funciona igual con
+  carga manual.
 
 ## 2.1.0
 

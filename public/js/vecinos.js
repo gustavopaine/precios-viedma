@@ -58,6 +58,8 @@ export function iniciarVecinos(ctx) {
     comercios: [],
     foto: null, // { id, url }
     items: [], // lo que leyó la IA
+    itemActual: null, // índice del item elegido de la lista
+    publicados: new Set(), // índices ya publicados de esta foto
     ctrl: null,
   };
 
@@ -190,6 +192,8 @@ export function iniciarVecinos(ctx) {
     f.reset();
     estado.foto = null;
     estado.items = [];
+    estado.itemActual = null;
+    estado.publicados = new Set();
     $('#foto-preview').hidden = true;
     $('#foto-label').textContent = 'Sacar o elegir una foto';
     $('#extraccion').innerHTML = '';
@@ -241,6 +245,8 @@ export function iniciarVecinos(ctx) {
       ex.innerHTML = '<p class="ayuda leyendo">Leyendo los precios de la foto…</p>';
       const r = await api(`/api/fotos/${encodeURIComponent(d.id)}/extraer`, { method: 'POST', headers: H, timeout: 60000 });
       estado.items = r.items || [];
+      estado.itemActual = null;
+      estado.publicados = new Set();
       sugerirComercio(r.comercio);
       if (!estado.items.length) {
         ex.innerHTML = '<p class="ayuda">No pudimos leer un precio en la foto. Completalo a mano abajo.</p>';
@@ -249,14 +255,23 @@ export function iniciarVecinos(ctx) {
         ex.innerHTML = '<p class="ok-extraccion">Leímos el precio de la foto. Revisá que esté bien antes de publicar.</p>';
       } else {
         estado.tipo = r.tipo;
-        ex.innerHTML = `<p class="ok-extraccion">Encontramos ${estado.items.length} precios. Elegí cuál cargar (después podés cargar otro de la misma foto):</p>
-          <ul class="items-extraidos">${estado.items
-            .map((it, i) => `<li><button type="button" class="item-extraido" data-item="${i}"><span>${esc(it.producto)}</span><b>${esc(pesos(it.precio))}</b></button></li>`)
-            .join('')}</ul>`;
+        renderItems(`Encontramos ${estado.items.length} precios. Tocá uno para cargarlo:`);
       }
     } catch (e) {
       ex.innerHTML = `<p class="ayuda">${esc(e.message)} Podés cargar el precio a mano.</p>`;
     }
+  }
+
+  function renderItems(mensaje) {
+    $('#extraccion').innerHTML = `<p class="ok-extraccion">${esc(mensaje)}</p>
+      <ul class="items-extraidos">${estado.items
+        .map((it, i) => {
+          const hecho = estado.publicados.has(i);
+          const elegido = estado.itemActual === i;
+          return `<li><button type="button" class="item-extraido${hecho ? ' hecho' : ''}${elegido ? ' elegido' : ''}" data-item="${i}" ${hecho ? 'disabled' : ''} aria-pressed="${elegido}">
+            <span>${hecho ? '✓ ' : ''}${esc(it.producto)}</span><b>${hecho ? 'publicado' : esc(pesos(it.precio))}</b></button></li>`;
+        })
+        .join('')}</ul>`;
   }
 
   async function publicar(ev) {
@@ -266,6 +281,8 @@ export function iniciarVecinos(ctx) {
     err.textContent = '';
     let comercioId = f.comercio_id.value;
     try {
+      const conLista = estado.items.length > 1;
+      if (conLista && !f.producto.value.trim() && !f.precio.value.trim()) throw new Error('Tocá un producto de la lista de arriba para cargarlo.');
       if (!f.producto.value.trim()) throw new Error('Escribí qué producto es.');
       if (!f.precio.value.trim()) throw new Error('Falta el precio.');
       if (!comercioId) throw new Error('Elegí en qué comercio lo viste.');
@@ -295,15 +312,19 @@ export function iniciarVecinos(ctx) {
       });
       toast('Precio publicado. ¡Gracias por ayudar!');
       // Si la foto tenía más precios, ofrecer cargar otro sin volver a subirla.
-      const restantes = estado.items.length > 1;
-      if (restantes) {
+      if (estado.itemActual != null) estado.publicados.add(estado.itemActual);
+      estado.itemActual = null;
+      const quedan = estado.items.length > 1 && estado.publicados.size < estado.items.length;
+      if (quedan) {
         for (const n of ['producto', 'precio', 'precio_lista', 'marca', 'presentacion']) f[n].value = '';
         if (comercioId) {
           await cargarComercios();
           f.comercio_id.value = String(comercioId);
           $('#comercio-nuevo').hidden = true;
         }
-        $('#extraccion').querySelector('p').textContent = 'Publicado. ¿Cargás otro de la misma foto?';
+        const faltan = estado.items.length - estado.publicados.size;
+        renderItems(`¡Publicado! Quedan ${faltan} de esta foto: tocá otro para cargarlo, o cerrá si no querés cargar más.`);
+        $('#extraccion').scrollIntoView({ behavior: 'smooth', block: 'center' });
       } else {
         $('#dialogo-reporte').close();
       }
@@ -391,7 +412,10 @@ export function iniciarVecinos(ctx) {
     } else if (t.dataset.voto) votar(Number(t.dataset.reporte), Number(t.dataset.voto), t);
     else if (t.dataset.borrarReporte) borrar(Number(t.dataset.borrarReporte));
     else if (t.dataset.item) {
-      completarCon(estado.items[Number(t.dataset.item)], estado.tipo);
+      estado.itemActual = Number(t.dataset.item);
+      completarCon(estado.items[estado.itemActual], estado.tipo);
+      $('#error-reporte').textContent = '';
+      renderItems('Revisá los datos abajo y publicá. Después podés seguir con otro.');
       form().producto.focus();
     } else if (t.dataset.verVecinos) {
       $('#q-vecinos').value = t.dataset.verVecinos;

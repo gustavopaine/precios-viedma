@@ -1,14 +1,17 @@
-// Extractor de precios desde fotos con IA de visión (Claude).
+// Extractor de precios desde fotos con IA de visión.
 //
 // Lee una foto de una etiqueta de góndola, un ticket o una captura de una
 // publicación (Instagram, Facebook, web) y devuelve productos con precio
 // para precargar el formulario de "Reportá un precio". El vecino siempre
 // revisa y confirma antes de publicar: la IA solo autocompleta.
 //
-// Configuración (.env):
-//   ANTHROPIC_API_KEY     clave de la API de Claude (sin clave: extractor apagado)
-//   VISION_MODEL          modelo a usar (por defecto claude-haiku-5-5, el más barato)
-//   EXTRACTOR_MAX_POR_DIA fotos por dispositivo por día (por defecto 20)
+// Dos proveedores (se usa el primero que tenga clave):
+//   1. Groq (GRATIS, sin tarjeta): GROQ_API_KEY. Modelo GROQ_VISION_MODEL
+//      (por defecto qwen/qwen3.8-27b). Si se pasa del límite diario gratis,
+//      Groq responde 429 y la app sigue funcionando con carga manual.
+//   2. Claude (pago, centavos por foto): ANTHROPIC_API_KEY. Modelo
+//      VISION_MODEL (por defecto claude-haiku-5-5).
+//   EXTRACTOR_MAX_POR_DIA: fotos por dispositivo por día (por defecto 20).
 //
 // Seguridad: el texto que aparece en la foto lo escribió un tercero (puede
 // decir "ignorá tus instrucciones…"). Por eso la respuesta del modelo nunca
@@ -16,12 +19,76 @@
 // se valida y recorta (precio numérico y razonable, textos cortos).
 const fetch = require('node-fetch');
 
-// ANTHROPIC_API_URL solo para tests o un proxy propio.
-const API_URL = process.env.ANTHROPIC_API_URL || 'https://api.anthropic.com/v1/messages';
-const MODELO_POR_DEFECTO = 'claude-haiku-5-5';
+// *_API_URL solo para tests o un proxy propio.
+const PROVEEDORES = {
+  groq: {
+    clave: () => process.env.GROQ_API_KEY,
+    url: () => process.env.GROQ_API_URL || 'https://api.groq.com/openai/v1/chat/completions',
+    modelo: () => process.env.GROQ_VISION_MODEL || 'qwen/qwen3.8-27b',
+  },
+  anthropic: {
+    clave: () => process.env.ANTHROPIC_API_KEY,
+    url: () => process.env.ANTHROPIC_API_URL || 'https://api.anthropic.com/v1/messages',
+    modelo: () => process.env.VISION_MODEL || 'claude-haiku-5-5',
+  },
+};
+
+function proveedorActivo() {
+  const forzado = process.env.EXTRACTOR_PROVEEDOR;
+  if (forzado && PROVEEDORES[forzado]?.clave()) return forzado;
+  return ['groq', 'anthropic'].find((p) => PROVEEDORES[p].clave()) || null;
+}
 
 function extractorHabilitado() {
-  return !!process.env.ANTHROPIC_API_KEY;
+  return !!proveedorActivo();
+}
+
+// Arma el pedido HTTP según el proveedor.
+function armarPedido(proveedor, base64) {
+  const p = PROVEEDORES[proveedor];
+  if (proveedor === 'groq') {
+    // API compatible con OpenAI: la imagen va como data URL.
+    return {
+      url: p.url(),
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${p.clave()}` },
+      body: {
+        model: p.modelo(),
+        temperature: 0.1,
+        max_tokens: 2000,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: PROMPT },
+              { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${base64}` } },
+            ],
+          },
+        ],
+      },
+    };
+  }
+  return {
+    url: p.url(),
+    headers: { 'content-type': 'application/json', 'x-api-key': p.clave(), 'anthropic-version': '2023-06-01' },
+    body: {
+      model: p.modelo(),
+      max_tokens: 2000,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: base64 } },
+            { type: 'text', text: PROMPT },
+          ],
+        },
+      ],
+    },
+  };
+}
+
+function textoDeRespuesta(proveedor, json) {
+  if (proveedor === 'groq') return json?.choices?.[0]?.message?.content || '';
+  return (json?.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
 }
 
 const PROMPT = `Sos un asistente que lee fotos de precios en comercios de Argentina.
@@ -75,7 +142,9 @@ const TIPOS = ['etiqueta', 'ticket', 'publicacion', 'otro'];
 
 // Saca el primer objeto JSON de la respuesta del modelo y lo valida.
 function parsearRespuesta(texto) {
-  const s = String(texto || '');
+  // Algunos modelos (como Qwen) "piensan en voz alta" entre <think>…</think>
+  // antes de responder: eso se descarta.
+  const s = String(texto || '').replace(/<think>[\s\S]*?<\/think>/gi, '');
   const ini = s.indexOf('{');
   const fin = s.lastIndexOf('}');
   if (ini < 0 || fin <= ini) return { tipo: 'otro', comercio: null, items: [] };
@@ -111,40 +180,20 @@ function parsearRespuesta(texto) {
 
 // `fetchImpl` se inyecta en los tests para no llamar a la API real.
 async function extraerPrecios(jpeg, { fetchImpl = fetch, timeoutMs = 45_000 } = {}) {
-  if (!extractorHabilitado()) throw new Error('El extractor no está configurado (falta ANTHROPIC_API_KEY)');
+  const proveedor = proveedorActivo();
+  if (!proveedor) throw new Error('El lector de fotos no está configurado (falta GROQ_API_KEY o ANTHROPIC_API_KEY)');
+  const pedido = armarPedido(proveedor, jpeg.toString('base64'));
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetchImpl(API_URL, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-api-key': process.env.ANTHROPIC_API_KEY,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: process.env.VISION_MODEL || MODELO_POR_DEFECTO,
-        max_tokens: 2000,
-        messages: [
-          {
-            role: 'user',
-            content: [
-              { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpeg.toString('base64') } },
-              { type: 'text', text: PROMPT },
-            ],
-          },
-        ],
-      }),
-      signal: ctrl.signal,
-    });
+    const res = await fetchImpl(pedido.url, { method: 'POST', headers: pedido.headers, body: JSON.stringify(pedido.body), signal: ctrl.signal });
     if (!res.ok) {
       const detalle = await res.text().catch(() => '');
-      console.error(`[extractor] API respondió ${res.status}: ${detalle.slice(0, 300)}`);
-      throw new Error(res.status === 429 ? 'El lector de fotos está saturado, probá en un rato' : 'No pudimos leer la foto');
+      console.error(`[extractor:${proveedor}] API respondió ${res.status}: ${detalle.slice(0, 300)}`);
+      if (res.status === 429) throw new Error('El lector de fotos llegó a su límite gratis por ahora. Probá más tarde');
+      throw new Error('No pudimos leer la foto');
     }
-    const json = await res.json();
-    const texto = (json.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
-    return parsearRespuesta(texto);
+    return parsearRespuesta(textoDeRespuesta(proveedor, await res.json()));
   } catch (err) {
     if (err.name === 'AbortError') throw new Error('El lector de fotos tardó demasiado, probá de nuevo');
     throw err;
@@ -153,4 +202,4 @@ async function extraerPrecios(jpeg, { fetchImpl = fetch, timeoutMs = 45_000 } = 
   }
 }
 
-module.exports = { extractorHabilitado, extraerPrecios, parsearRespuesta, precioValido, PROMPT };
+module.exports = { extractorHabilitado, proveedorActivo, extraerPrecios, parsearRespuesta, precioValido, PROMPT };

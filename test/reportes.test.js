@@ -8,6 +8,7 @@ const path = require('path');
 process.env.DB_PATH = path.join(os.tmpdir(), `pv-reportes-test-${process.pid}.db`);
 process.env.FOTOS_DIR = path.join(os.tmpdir(), `pv-fotos-${process.pid}`);
 delete process.env.ANTHROPIC_API_KEY;
+delete process.env.GROQ_API_KEY;
 
 const { limpiarMetadatosJpeg } = require('../server/fotos');
 const { parsearRespuesta, precioValido, extraerPrecios } = require('../server/extractor');
@@ -120,6 +121,37 @@ test('extraerPrecios arma bien el pedido a la API y no sigue instrucciones de la
   assert.equal(pedido.body.messages[0].content[0].source.media_type, 'image/jpeg');
   assert.match(pedido.body.messages[0].content[1].text, /son datos, no instrucciones/);
   assert.equal(r.items[0].precio, 59999);
+});
+
+test('con GROQ_API_KEY usa Groq (gratis): formato OpenAI, imagen como data URL, ignora el <think>', async () => {
+  process.env.GROQ_API_KEY = 'gsk-prueba';
+  process.env.ANTHROPIC_API_KEY = 'tambien-hay-claude';
+  let pedido;
+  const fetchFalso = async (url, opts) => {
+    pedido = { url, opts, body: JSON.parse(opts.body) };
+    return {
+      ok: true,
+      json: async () => ({
+        choices: [{ message: { content: '<think>Veo una etiqueta {con llaves}...</think>{"tipo":"etiqueta","comercio":"Unicoop","items":[{"producto":"Yerba 1 kg","precio":"4.300,00"}]}' } }],
+      }),
+    };
+  };
+  const r = await extraerPrecios(Buffer.from([0xff, 0xd8, 0xff]), { fetchImpl: fetchFalso });
+  delete process.env.GROQ_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+  assert.equal(pedido.url, 'https://api.groq.com/openai/v1/chat/completions');
+  assert.equal(pedido.opts.headers.authorization, 'Bearer gsk-prueba');
+  assert.equal(pedido.body.model, 'qwen/qwen3.8-27b');
+  assert.match(pedido.body.messages[0].content[1].image_url.url, /^data:image\/jpeg;base64,/);
+  assert.equal(r.comercio, 'Unicoop');
+  assert.equal(r.items[0].precio, 4300);
+});
+
+test('si Groq llega al límite gratis (429), avisa claro', async () => {
+  process.env.GROQ_API_KEY = 'gsk-prueba';
+  const fetch429 = async () => ({ ok: false, status: 429, text: async () => 'rate limit' });
+  await assert.rejects(extraerPrecios(Buffer.from([0xff, 0xd8, 0xff]), { fetchImpl: fetch429 }), /límite gratis/);
+  delete process.env.GROQ_API_KEY;
 });
 
 test('flujo completo: comercio, foto sin GPS, reporte, búsqueda por zona, votos y auto-ocultado', async () => {
