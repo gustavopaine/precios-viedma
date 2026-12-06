@@ -132,6 +132,14 @@ main { max-width: var(--ancho); margin: 0 auto; padding: 1.5rem 1rem 2.5rem; out
 .hero { padding: 0.75rem 0 0.5rem; }
 .hero h1 { font-size: clamp(2.4rem, 9vw, 3.6rem); max-width: 14ch; }
 
+/* Zona */
+.zona { margin: -0.4rem 0 1rem; }
+.zona-actual { color: var(--tinta-2); font-size: 0.98rem; }
+.zona-actual .btn-texto { min-height: 0; padding: 0 0.2rem; }
+.elegir-zona { border: 2px solid var(--tinta); border-radius: var(--r); padding: 1rem; background: var(--superficie); }
+.elegir-zona-titulo { font: 700 1.35rem/1.1 var(--f-cond); margin-bottom: 0.7rem; }
+.elegir-zona-botones { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
 /* Buscador */
 .buscador {
   position: relative; display: flex; align-items: center;

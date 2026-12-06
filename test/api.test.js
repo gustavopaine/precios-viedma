@@ -44,7 +44,7 @@ test('GET /api/estado devuelve la última fecha y cantidad', async () => {
   const { body } = await json('/api/estado');
   assert.equal(body.fecha, '2026-11-28');
   assert.ok(body.total > 50);
-  assert.equal(body.sucursales_vigentes, 5);
+  assert.equal(body.sucursales_vigentes, 12);
 });
 
 test('GET /api/buscar busca con varias palabras y sin tildes', async () => {
@@ -177,4 +177,33 @@ test('webhook de Telegram valida el secreto', async () => {
   const r = await json('/api/telegram-webhook', { method: 'POST', body: JSON.stringify({}) });
   assert.equal(r.status, 401);
   delete process.env.TELEGRAM_WEBHOOK_SECRET;
+});
+
+test('filtro por ciudad: búsqueda, ofertas, changuito y canasta respetan la zona', async () => {
+  const golfo = (await json('/api/buscar?q=aceite&ciudades=golfo')).body.resultados[0];
+  assert.ok(golfo.precios.length > 0);
+  assert.ok(golfo.precios.every((p) => ['sao', 'las-grutas'].includes(p.ciudad)));
+
+  const comarca = (await json('/api/buscar?q=aceite&ciudades=comarca')).body.resultados[0];
+  assert.ok(comarca.precios.every((p) => ['viedma', 'patagones'].includes(p.ciudad)));
+  assert.ok(comarca.precios.some((p) => p.cadena === 'Unicoop'));
+
+  const of = (await json('/api/ofertas?ciudades=las-grutas')).body;
+  assert.ok(of.every((o) => o.ciudad === 'las-grutas'));
+
+  const ch = (await json('/api/changuito', { method: 'POST', body: JSON.stringify({ items: [{ producto_id: '7790742348302' }], ciudades: ['patagones'] }) })).body;
+  assert.ok(ch.totales.every((t) => ['La Anónima', 'Unicoop'].includes(t.cadena)));
+
+  const can = (await json('/api/canasta?ciudades=golfo')).body;
+  assert.ok(!can.serie.some((x) => x.cadena === 'Changomás'));
+  assert.deepEqual(can.ciudades.sort(), ['las-grutas', 'sao']);
+});
+
+test('config pública trae ciudades y zonas; el dispositivo guarda su zona', async () => {
+  const c = (await json('/api/config-publica')).body;
+  assert.equal(c.ciudades.length, 4);
+  assert.equal(c.zonas.length, 2);
+  const h = { 'X-Dispositivo-Token': TOKEN };
+  await json('/api/dispositivo/ciudades', { method: 'PUT', headers: h, body: JSON.stringify({ ciudades: ['golfo'] }) });
+  assert.deepEqual((await json('/api/dispositivo', { headers: h })).body.ciudades.sort(), ['las-grutas', 'sao']);
 });

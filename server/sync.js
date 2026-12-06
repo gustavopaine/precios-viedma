@@ -1,6 +1,7 @@
 // Descarga el recurso más reciente (zip de zips, uno por comercio) publicado
-// por SEPA (minorista y mayorista), filtra las sucursales de Viedma definidas
-// en config.js y guarda los precios en SQLite.
+// por SEPA (minorista y mayorista), filtra las sucursales de Viedma,
+// Patagones, San Antonio Oeste y Las Grutas definidas en config.js y guarda
+// los precios en SQLite.
 //
 //   sepa_<dia>.zip
 //   └── <fecha>/
@@ -216,29 +217,43 @@ function sucursalDireccion(row) {
   return normalizarTexto(`${calle} ${numero}`);
 }
 
-function primeraPalabra(direccion) {
-  return normalizarTexto(direccion).split(' ')[0] || '';
+// Palabras que identifican la calle (sin "Av.", "Calle", números, etc.).
+const PALABRAS_IGNORADAS = new Set(['AV', 'AV.', 'AVDA', 'AVDA.', 'AVENIDA', 'CALLE', 'PRES', 'PRES.', 'PRESIDENTE', 'Y', 'EX', 'DE', 'DEL', 'LA', 'LAS', 'LOS', 'EL', 'GRAL', 'GRAL.', 'GENERAL', 'DR', 'DR.']);
+function palabrasDeCalle(direccion) {
+  return normalizarTexto(direccion)
+    .split(' ')
+    .map((p) => p.replace(/[.,]+$/, ''))
+    .filter((p) => p.length >= 3 && !/^\d+$/.test(p) && !PALABRAS_IGNORADAS.has(p));
+}
+
+function numerosDe(texto) {
+  return normalizarTexto(texto).match(/\d+/g) || [];
+}
+
+function ciudadDe(s) {
+  return config.ciudadPorId[s.ciudad || 'viedma'] || config.ciudades[0];
 }
 
 // Matchea una fila de sucursales.csv contra las sucursales trackeadas de UNA
-// cadena. Si SEPA trae localidad, TIENE que ser Viedma (antes alcanzaba con
-// la provincia: cualquier "Rivadavia" de Río Negro matcheaba). La provincia
-// solo se usa como respaldo cuando la localidad viene vacía.
+// cadena. Primero filtra por ciudad (la localidad de SEPA tiene que contener
+// la de la ciudad: "SAN ANTONIO OESTE" no matchea "SAN ANTONIO DE PADUA"),
+// después por nombre de calle y, si quedan varias, por número.
 function matchTrackedSucursal(row, sucursalesDeCadena) {
   const provincia = normalizarTexto(pickColumn(row, COLUMNS.sucursal.provincia));
   const localidad = normalizarTexto(pickColumn(row, COLUMNS.sucursal.localidad));
-  const localidadesOk = (config.localidades || [config.localidad]).map(normalizarTexto);
-  if (localidad) {
-    if (!localidadesOk.some((l) => localidad.includes(l))) return null;
-  } else if (!provincia.includes(normalizarTexto(config.provincia))) {
-    return null;
-  }
+  const enCiudad = sucursalesDeCadena.filter((s) => {
+    const c = ciudadDe(s);
+    if (localidad) return localidad.includes(normalizarTexto(c.localidadSepa));
+    return provincia.includes(normalizarTexto(c.provincia));
+  });
+  if (!enCiudad.length) return null;
+
   const direccion = sucursalDireccion(row);
-  const candidatas = sucursalesDeCadena.filter((s) => direccion.includes(primeraPalabra(s.direccion)));
-  if (candidatas.length <= 1) return candidatas[0] || null;
-  // Desempate por número de calle si hay más de una candidata.
-  const numero = normalizarTexto(pickColumn(row, COLUMNS.sucursal.numero));
-  return candidatas.find((s) => numero && normalizarTexto(s.direccion).includes(numero)) || candidatas[0];
+  const palabrasFila = new Set(palabrasDeCalle(direccion));
+  const porCalle = enCiudad.filter((s) => palabrasDeCalle(s.direccion).some((p) => palabrasFila.has(p)));
+  if (porCalle.length <= 1) return porCalle[0] || null;
+  const numerosFila = new Set(numerosDe(direccion));
+  return porCalle.find((s) => numerosDe(s.direccion).some((n) => numerosFila.has(n))) || porCalle[0];
 }
 
 function verificarColumnas(tipo, columnasSucursal, columnasProducto) {
@@ -422,7 +437,7 @@ async function procesarZipExterior(rutaZip, tipo, { tmpDir = os.tmpdir() } = {})
 
   // Resumen + sync_log
   const total = [...estado.filasPorSucursal.values()].reduce((a, b) => a + b, 0);
-  console.log(`[${tipo}] Guardadas/actualizadas ${total} filas de Viedma.`);
+  console.log(`[${tipo}] Guardadas/actualizadas ${total} filas de la zona.`);
   const upsertLog = db.prepare(
     `INSERT INTO sync_log (fecha, cadena, direccion, filas, corrido_en) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(fecha, cadena, direccion) DO UPDATE SET filas = max(filas, excluded.filas), corrido_en = excluded.corrido_en`
@@ -432,7 +447,7 @@ async function procesarZipExterior(rutaZip, tipo, { tmpDir = os.tmpdir() } = {})
     const key = `${s.cadena}|${s.direccion}`;
     const n = estado.filasPorSucursal.get(key) || 0;
     upsertLog.run(fecha, s.cadena, s.direccion, n, ahora);
-    console.log(`[${tipo}]   - ${s.cadena} - ${s.direccion}: ${n} filas`);
+    console.log(`[${tipo}]   - ${config.ciudadPorId[s.ciudad]?.nombre || ''}: ${s.cadena} - ${s.direccion}: ${n} filas`);
     if (!estado.encontradas.has(key)) {
       const msg = `"${s.cadena} - ${s.direccion}" no apareció en el dump de ${fecha}.`;
       console.warn(`[${tipo}] ⚠️  ${msg}`);
@@ -538,6 +553,13 @@ if (require.main === module) {
 }
 
 module.exports = {
+  getLatestResourceUrl,
+  descargarAArchivo,
+  abrirZip,
+  listarEntradas,
+  leerEntradaTexto,
+  streamDeEntrada,
+  buscarEntrada,
   parseCsvTexto,
   pickColumn,
   parsePrecio,

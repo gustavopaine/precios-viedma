@@ -1,68 +1,101 @@
-// Sucursales de Viedma que queremos trackear.
-// "bandera" = nombre de cadena tal como aparece en el dataset SEPA
-// (bandera_descripcion). Puede variar la escritura exacta (mayúsculas,
-// tildes) según el comercio informante: revisá el CSV real la primera vez
-// que corras `npm run sync` y ajustá estos valores si no matchean.
+// Ciudades, zonas y sucursales que trackea la app.
+//
+// Las 13 sucursales salen de correr `node scripts/descubrir-sucursales.js`
+// contra el dump real de SEPA del 2026-12-05 (sábado). Si una cadena abre
+// o cierra una sucursal, volvé a correr ese script y ajustá esta lista.
+//
+// "bandera": texto que tiene que aparecer (sin tildes ni mayúsculas) en
+// comercio_bandera_nombre del CSV de SEPA. Ej: "SuperChangomas" contiene
+// CHANGOMAS, "Sup. Unicoop" contiene UNICOOP.
+// "direccion": la dirección que se muestra en la app. Para matchear se usan
+// sus palabras (calle) dentro de la ciudad; el número desempata si hay dos
+// sucursales de la misma cadena en la misma ciudad.
+
+const ciudades = [
+  // localidadSepa: texto que tiene que contener sucursales_localidad.
+  // provincia: código ISO que usa SEPA (solo se usa si la localidad viene vacía).
+  { id: 'viedma', nombre: 'Viedma', localidadSepa: 'VIEDMA', provincia: 'AR-R', zona: 'comarca' },
+  { id: 'patagones', nombre: 'Carmen de Patagones', localidadSepa: 'PATAGONES', provincia: 'AR-B', zona: 'comarca' },
+  { id: 'sao', nombre: 'San Antonio Oeste', localidadSepa: 'SAN ANTONIO OESTE', provincia: 'AR-R', zona: 'golfo' },
+  { id: 'las-grutas', nombre: 'Las Grutas', localidadSepa: 'GRUTAS', provincia: 'AR-R', zona: 'golfo' },
+];
+
+const zonas = [
+  { id: 'comarca', nombre: 'Viedma y Patagones', ciudades: ['viedma', 'patagones'] },
+  { id: 'golfo', nombre: 'San Antonio Oeste y Las Grutas', ciudades: ['sao', 'las-grutas'] },
+];
+
+const sucursales = [
+  // ── Viedma ──
+  { cadena: 'Changomás', bandera: 'CHANGOMAS', tipo: 'minorista', ciudad: 'viedma', direccion: 'Tierra del Fuego 514' },
+  { cadena: 'Cooperativa Obrera', bandera: 'COOPERATIVA OBRERA', tipo: 'minorista', ciudad: 'viedma', direccion: 'Saavedra 1455' },
+  // SEPA reporta esta sucursal ("Viedma II") en Moreno 1036.
+  { cadena: 'Cooperativa Obrera', bandera: 'COOPERATIVA OBRERA', tipo: 'minorista', ciudad: 'viedma', direccion: 'Moreno 1036' },
+  { cadena: 'La Anónima', bandera: 'LA ANONIMA', tipo: 'minorista', ciudad: 'viedma', direccion: 'Alvaro Barros 1408' },
+  { cadena: 'La Anónima', bandera: 'LA ANONIMA', tipo: 'minorista', ciudad: 'viedma', direccion: 'Rivadavia 450' },
+  { cadena: 'Simplicity', bandera: 'SIMPLICITY', tipo: 'minorista', ciudad: 'viedma', direccion: 'Belgrano 321' },
+  {
+    cadena: 'Diarco',
+    bandera: 'DIARCO',
+    tipo: 'mayorista',
+    ciudad: 'viedma',
+    direccion: 'Ruta 3 y Venezuela',
+    // Diarco hoy no publica en SEPA: queda configurada por si empieza a
+    // reportar, sin mandar un aviso diario por webhook mientras siga ausente.
+    opcional: true,
+  },
+
+  // ── Carmen de Patagones ──
+  { cadena: 'La Anónima', bandera: 'LA ANONIMA', tipo: 'minorista', ciudad: 'patagones', direccion: 'San Lorenzo 59' },
+  { cadena: 'Unicoop', bandera: 'UNICOOP', tipo: 'minorista', ciudad: 'patagones', direccion: 'España 143' },
+  { cadena: 'Unicoop', bandera: 'UNICOOP', tipo: 'minorista', ciudad: 'patagones', direccion: 'Perón 326' },
+
+  // ── San Antonio Oeste ──
+  { cadena: 'La Anónima', bandera: 'LA ANONIMA', tipo: 'minorista', ciudad: 'sao', direccion: 'Belgrano 651' },
+  { cadena: 'Cooperativa Obrera', bandera: 'COOPERATIVA OBRERA', tipo: 'minorista', ciudad: 'sao', direccion: 'Av. Belgrano 1644' },
+
+  // ── Las Grutas ──
+  { cadena: 'La Anónima', bandera: 'LA ANONIMA', tipo: 'minorista', ciudad: 'las-grutas', direccion: 'Punta Villarino 845' },
+];
+
+const ciudadPorId = Object.fromEntries(ciudades.map((c) => [c.id, c]));
+
+// "cadena|direccion" (en mayúsculas) -> id de ciudad. La DB identifica cada
+// sucursal por cadena + dirección, así que la ciudad se deduce de acá sin
+// tener que migrar la tabla de precios.
+const ciudadDeSucursalMap = new Map(sucursales.map((s) => [`${s.cadena}|${s.direccion}`.toUpperCase(), s.ciudad]));
+function ciudadDeSucursal(cadena, direccion) {
+  return ciudadDeSucursalMap.get(`${cadena}|${direccion}`.toUpperCase()) || 'viedma';
+}
+
+// Acepta "viedma,patagones", "comarca", ["golfo"], etc. Devuelve ids de
+// ciudad válidos, o null si no hay filtro (= todas).
+function resolverCiudades(entrada) {
+  if (entrada == null || entrada === '') return null;
+  const partes = (Array.isArray(entrada) ? entrada : String(entrada).split(','))
+    .map((p) => String(p).trim().toLowerCase())
+    .filter(Boolean);
+  const ids = new Set();
+  for (const p of partes) {
+    if (p === 'todas') return null;
+    const zona = zonas.find((z) => z.id === p);
+    if (zona) zona.ciudades.forEach((c) => ids.add(c));
+    else if (ciudadPorId[p]) ids.add(p);
+  }
+  return ids.size && ids.size < ciudades.length ? [...ids] : null;
+}
+
 module.exports = {
-  // sucursales_provincia en el CSV real de SEPA es un código ISO 3166-2:AR,
-  // no el nombre de la provincia (confirmado corriendo el sync contra datos
-  // en vivo: Río Negro aparece como "AR-R").
+  ciudades,
+  zonas,
+  sucursales,
+  ciudadPorId,
+  ciudadDeSucursal,
+  resolverCiudades,
+  // Compatibilidad con código/tests anteriores.
   provincia: 'AR-R',
   localidad: 'VIEDMA',
-  // Si SEPA trae la localidad, tiene que contener alguna de estas (sin
-  // tildes, mayúsculas). Antes alcanzaba con estar en Río Negro, y una
-  // sucursal de otra ciudad con la misma calle podía pisar los precios.
-  localidades: ['VIEDMA'],
-  sucursales: [
-    {
-      cadena: 'Changomás',
-      bandera: 'CHANGOMAS',
-      tipo: 'minorista',
-      direccion: 'Tierra del Fuego 514',
-    },
-    {
-      cadena: 'Cooperativa Obrera',
-      bandera: 'COOPERATIVA OBRERA',
-      tipo: 'minorista',
-      direccion: 'Saavedra 1455',
-    },
-    {
-      // SEPA reporta esta sucursal como "Viedma II" en Moreno 1036, no en
-      // Periodistas Argentinos 322 (confirmado corriendo el sync contra
-      // datos en vivo: es la única otra sucursal de Río Negro en el CSV
-      // real de este comercio).
-      cadena: 'Cooperativa Obrera',
-      bandera: 'COOPERATIVA OBRERA',
-      tipo: 'minorista',
-      direccion: 'Moreno 1036',
-    },
-    {
-      cadena: 'La Anónima',
-      bandera: 'LA ANONIMA',
-      tipo: 'minorista',
-      direccion: 'Alvaro Barros 1408',
-    },
-    {
-      cadena: 'La Anónima',
-      bandera: 'LA ANONIMA',
-      tipo: 'minorista',
-      direccion: 'Rivadavia 450',
-    },
-    {
-      cadena: 'Diarco',
-      bandera: 'DIARCO',
-      tipo: 'mayorista',
-      direccion: 'Ruta 3 y Venezuela (ex Av. Pres. Juan D. Perón)',
-      // Diarco hoy no publica en datos.produccion.gob.ar (ver ROADMAP Fase
-      // 0): se deja configurada por si empieza a reportar, pero sin mandar
-      // un aviso diario por webhook mientras siga ausente.
-      opcional: true,
-    },
-  ],
-  // Endpoints CKAN del portal de datos abiertos donde viven los recursos
-  // diarios (zips con CSV adentro) de SEPA. Configurables por env var por si
-  // el Gobierno cambia el id del dataset o la URL base sin tener que tocar
-  // código en el servidor desplegado.
+  // Endpoints CKAN del portal de datos abiertos (configurables por env).
   ckan: {
     minorista: process.env.SEPA_CKAN_MINORISTA_URL || 'https://datos.produccion.gob.ar/api/3/action/package_show?id=sepa-precios',
     mayorista: process.env.SEPA_CKAN_MAYORISTA_URL || 'https://datos.produccion.gob.ar/api/3/action/package_show?id=precios-claros-sepa-mayoristas',

@@ -1,6 +1,6 @@
 {
   "name": "precios-viedma",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Comparador de precios de supermercados en Viedma (SEPA / Precios Claros)",
   "license": "MIT",
   "main": "server/index.js",

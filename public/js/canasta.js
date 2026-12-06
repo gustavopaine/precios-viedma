@@ -2,10 +2,38 @@ import { esc, pesos, precioEtiqueta, pct, fechaCorta, fechaLarga, api, graficoLi
 
 const $ = (s) => document.querySelector(s);
 
+let zona = (() => { try { return localStorage.getItem('zona') || 'comarca'; } catch { return 'comarca'; } })();
+
+async function prepararZonas() {
+  try {
+    const c = await api('/api/config-publica');
+    const sel = $('#zona-canasta');
+    sel.innerHTML = [
+      ...c.zonas.map((z) => `<option value="${esc(z.id)}">${esc(z.nombre)}</option>`),
+      ...c.ciudades.map((x) => `<option value="${esc(x.id)}">Solo ${esc(x.nombre)}</option>`),
+      '<option value="todas">Todas las ciudades</option>',
+    ].join('');
+    sel.value = zona;
+    if (!sel.value) sel.value = zona = 'comarca';
+    sel.addEventListener('change', () => {
+      zona = sel.value;
+      prepararZonas().then(cargar);
+    });
+  } catch { /* sin selector: muestra todo */ }
+}
+
+function q() {
+  return zona && zona !== 'todas' ? `?ciudades=${encodeURIComponent(zona)}` : '';
+}
+
 async function cargar() {
   let d;
+  $('#descarga-csv').href = `/api/canasta.csv${q()}`;
+  for (const id of ['#resumen', '#grafico']) $(id).innerHTML = '';
+  $('#nota-comparable').textContent = '';
+  $('#sin-datos').hidden = true;
   try {
-    d = await api('/api/canasta');
+    d = await api(`/api/canasta${q()}`);
   } catch (e) {
     $('#fuente').textContent = e.message;
     return;
@@ -77,4 +105,4 @@ async function cargar() {
     .join('');
 }
 
-cargar();
+prepararZonas().then(cargar);

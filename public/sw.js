@@ -4,7 +4,7 @@
 // mostrar nada.
 //  - HTML: red primero (un deploy llega enseguida), caché si no hay red.
 //  - Resto del shell: caché primero, actualizando en segundo plano.
-const CACHE = 'precios-viedma-v4';
+const CACHE = 'precios-viedma-v5';
 const SHELL = [
   '/', '/index.html', '/canasta', '/canasta.html', '/css/app.css', '/js/app.js', '/js/util.js', '/js/canasta.js', '/js/tema.js', '/js/sw-register.js',
   '/manifest.json', '/icons/icon.svg',

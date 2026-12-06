@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Precios Viedma · Compará precios de supermercados</title>
-<meta name="description" content="Compará precios de Changomás, Cooperativa Obrera, La Anónima y Diarco en Viedma con datos oficiales de SEPA. Armá tu changuito y enterate cuando algo baja." />
+<meta name="description" content="Compará precios de supermercados en Viedma, Carmen de Patagones, San Antonio Oeste y Las Grutas con datos oficiales de SEPA. Armá tu changuito y enterate cuando algo baja." />
 <link rel="preload" href="/fonts/barlow-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />
 <link rel="stylesheet" href="/css/app.css" />
 <link rel="manifest" href="/manifest.json" />
@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="/icons/icon-192.png" />
 <meta name="theme-color" content="#15233F" />
 <meta property="og:title" content="Precios Viedma" />
-<meta property="og:description" content="Dónde está más barato hoy en Viedma, con datos oficiales de SEPA." />
+<meta property="og:description" content="Dónde está más barato hoy en Viedma, Patagones, San Antonio Oeste y Las Grutas, con datos oficiales de SEPA." />
 <script src="/js/tema.js"></script>
 </head>
 <body>
@@ -40,7 +40,8 @@
     <section id="vista-buscar" class="vista" aria-labelledby="t-buscar">
       <div class="hero">
         <h1 id="t-buscar">¿Dónde está más barato hoy?</h1>
-        <p class="bajada">Precios oficiales de los supermercados de Viedma, actualizados todos los días.</p>
+        <p class="bajada">Precios oficiales de los supermercados de la zona, actualizados todos los días.</p>
+        <div id="zona" class="zona" aria-live="polite"></div>
         <form id="form-busqueda" class="buscador" role="search">
           <label for="q" class="sr-only">Buscar producto o código de barras</label>
           <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
@@ -151,11 +152,15 @@
 
       <h2>Sucursales</h2>
       <table class="tabla" id="tabla-sucursales">
-        <thead><tr><th scope="col">Sucursal</th><th scope="col">Último dato</th><th scope="col" class="num">Productos</th></tr></thead>
+        <thead><tr><th scope="col">Sucursal</th><th scope="col">Ciudad</th><th scope="col">Último dato</th><th scope="col" class="num">Productos</th></tr></thead>
         <tbody></tbody>
       </table>
 
       <h2>Preferencias</h2>
+      <div class="preferencias">
+        <label for="zona-select">Tu zona</label>
+        <select id="zona-select"></select>
+      </div>
       <div class="preferencias">
         <label for="tema">Apariencia</label>
         <select id="tema">

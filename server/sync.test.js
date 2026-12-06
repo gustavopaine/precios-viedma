@@ -155,9 +155,10 @@ test('procesarZipExterior procesa un zip con la estructura real de SEPA en strea
 
   assert.equal(r.fecha, '2026-11-28');
   assert.equal(r.errores, 0);
-  // Las 5 sucursales minoristas de Viedma tienen filas; Bariloche/Roca/CABA no.
+  // Las 12 sucursales minoristas de las 4 ciudades tienen filas;
+  // Bariloche, Roca, San Antonio de Areco y CABA no.
   const sucs = Object.keys(r.filasPorSucursal);
-  assert.equal(sucs.length, 5);
+  assert.equal(sucs.length, 12);
   for (const n of Object.values(r.filasPorSucursal)) assert.ok(n > 10);
 
   const db = require('./db');
@@ -168,9 +169,13 @@ test('procesarZipExterior procesa un zip con la estructura real de SEPA en strea
   // Ni la fila sin id ni el pie "Última actualización" se guardan
   assert.equal(db.prepare("SELECT COUNT(*) n FROM precios WHERE producto_id IS NULL OR producto_nombre LIKE 'PRODUCTO SIN ID'").get().n, 0);
   // Nada de otras ciudades
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM precios WHERE direccion NOT IN ('Tierra del Fuego 514','Saavedra 1455','Moreno 1036','Alvaro Barros 1408','Rivadavia 450')").get().n, 0);
+  const config = require('./config');
+  const validas = config.sucursales.map((s) => `'${s.direccion}'`).join(',');
+  assert.equal(db.prepare(`SELECT COUNT(*) n FROM precios WHERE direccion NOT IN (${validas})`).get().n, 0);
+  // La Anónima de Belgrano 651 es la de San Antonio Oeste, no la de San Antonio de Areco (mismos precios = misma sucursal 305)
+  assert.ok(db.prepare("SELECT COUNT(*) n FROM precios WHERE cadena = 'La Anónima' AND direccion = 'Belgrano 651'").get().n > 0);
   // sync_log registrado
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM sync_log WHERE fecha = '2026-11-28' AND filas > 0").get().n, 5);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM sync_log WHERE fecha = '2026-11-28' AND filas > 0").get().n, 12);
 });
 
 test('re-procesar el mismo zip no duplica filas', async () => {
@@ -185,4 +190,30 @@ test('re-procesar el mismo zip no duplica filas', async () => {
 
 test.after(() => {
   for (const suf of ['', '-wal', '-shm']) fs.rmSync(process.env.DB_PATH + suf, { force: true });
+});
+
+test('matchTrackedSucursal distingue ciudades con la misma calle y "San Antonio" de otras provincias', () => {
+  const config = require('./config');
+  const laAnonima = config.sucursales.filter((s) => s.cadena === 'La Anónima');
+  const fila = (calle, numero, localidad, prov) =>
+    parseCsvTexto(['id_sucursal|sucursales_calle|sucursales_numero|sucursales_localidad|sucursales_provincia', `9|${calle}|${numero}|${localidad}|${prov}`].join('\n'))[0];
+  assert.equal(matchTrackedSucursal(fila('BELGRANO', '651', 'SAN ANTONIO OESTE', 'AR-R'), laAnonima).ciudad, 'sao');
+  assert.equal(matchTrackedSucursal(fila('BELGRANO', '651', 'SAN ANTONIO DE ARECO', 'AR-B'), laAnonima), null);
+  assert.equal(matchTrackedSucursal(fila('PUNTA VILLARINO', '845', 'LAS GRUTAS', 'AR-R'), laAnonima).ciudad, 'las-grutas');
+  assert.equal(matchTrackedSucursal(fila('SAN LORENZO', '59', 'CARMEN DE PATAGONES', 'AR-B'), laAnonima).ciudad, 'patagones');
+  const coop = config.sucursales.filter((s) => s.cadena === 'Cooperativa Obrera');
+  assert.equal(matchTrackedSucursal(fila('Av. Belgrano 1644', '1644', 'SAN ANTONIO OESTE', 'AR-R'), coop).direccion, 'Av. Belgrano 1644');
+  const unicoop = config.sucursales.filter((s) => s.cadena === 'Unicoop');
+  assert.equal(matchTrackedSucursal(fila('Espana', '143', 'CARMEN DE PATAGONES', 'AR-B'), unicoop).direccion, 'España 143');
+  assert.equal(matchTrackedSucursal(fila('Peron', '326', 'CARMEN DE PATAGONES', 'AR-B'), unicoop).direccion, 'Perón 326');
+});
+
+test('resolverCiudades entiende zonas, ciudades y "todas"', () => {
+  const { resolverCiudades } = require('./config');
+  assert.deepEqual(resolverCiudades('comarca').sort(), ['patagones', 'viedma']);
+  assert.deepEqual(resolverCiudades('sao,las-grutas').sort(), ['las-grutas', 'sao']);
+  assert.equal(resolverCiudades('todas'), null);
+  assert.equal(resolverCiudades(''), null);
+  assert.equal(resolverCiudades('comarca,golfo'), null); // las 4 = sin filtro
+  assert.equal(resolverCiudades('inventada'), null);
 });

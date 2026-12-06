@@ -1,12 +1,15 @@
 # Precios Viedma
 
-Comparador de precios de los supermercados de Viedma (**Changomás, Cooperativa
-Obrera ×2, La Anónima ×2 y Diarco**) con datos oficiales del **SEPA**
-(Sistema Electrónico de Publicidad de Precios Argentinos), que publica el
-Gobierno Nacional todos los días.
+Comparador de precios de supermercados de **Viedma, Carmen de Patagones, San
+Antonio Oeste y Las Grutas** (13 sucursales de Changomás, Cooperativa Obrera, La
+Anónima, Unicoop y Simplicity) con datos oficiales del **SEPA** (Sistema
+Electrónico de Publicidad de Precios Argentinos), que publica el Gobierno
+Nacional todos los días.
 
 ## Qué hace
 
+- **Elegís tu zona** (Viedma y Patagones, o San Antonio Oeste y Las Grutas) y
+  todo se filtra por ahí.
 - **Búsqueda** por nombre (varias palabras, sin importar tildes) o por código de
   barras, con **escáner con la cámara** en los celulares que lo soportan.
 - El precio más barato se marca con una etiqueta de góndola. Se muestran las promos con su
@@ -47,10 +50,11 @@ npm run start:demo  # levanta la app usando demo.db
 
 | Comando | Qué hace |
 |---|---|
-| `npm test` | 87 tests (lógica, sync contra un zip con la estructura real de SEPA, API completa) |
+| `npm test` | 91 tests (lógica, sync contra un zip con la estructura real de SEPA, API completa) |
 | `npm run sync -- --archivo sepa.zip` | Procesa un zip de SEPA ya descargado |
 | `npm run check-alertas` | Manda los avisos de baja (sin SMTP/Telegram: modo prueba, solo loguea) |
 | `npm run backfill-rubro` | Recalcula el rubro de todas las filas |
+| `node scripts/descubrir-sucursales.js` | Lista las sucursales que informan al SEPA en las 4 ciudades (para actualizar `server/config.js`) |
 
 ## Configuración
 

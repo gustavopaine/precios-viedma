@@ -39,19 +39,20 @@ const DIVISOR_REF = { CC: 1000, GR: 1000, UNI: 1 };
 // Variación determinística por cadena / día para que haya diferencias de
 // precio, promos y "evolución" en el histórico.
 function precioPara(base, idxCadena, idxProd, dia) {
-  const factor = [1.0, 0.94, 1.07, 0.9][idxCadena] + ((idxProd * 7 + idxCadena * 3) % 9) / 100 - 0.04;
+  const factor = [1.0, 0.94, 1.07, 0.9, 0.97, 1.12][idxCadena] + ((idxProd * 7 + idxCadena * 3) % 9) / 100 - 0.04;
   const inflacion = 1 + dia * 0.004;
   return Math.round(base * factor * inflacion * 100) / 100;
 }
 
 const COMERCIOS = [
-  { id: 11, bandera: 'Changomas', sucursales: [{ id: 101, calle: 'Tierra del Fuego', numero: '514', localidad: 'Viedma', prov: 'AR-R' }], idx: 0 },
+  { id: 11, bandera: 'SuperChangomas', sucursales: [{ id: 101, calle: 'TIERRA DEL FUEGO', numero: '514', localidad: 'Viedma', prov: 'AR-R' }], idx: 0 },
   {
     id: 12,
-    bandera: 'Cooperativa Obrera',
+    bandera: 'Cooperativa Obrera Limitada de Consumo y Vivienda',
     sucursales: [
       { id: 201, calle: 'Saavedra', numero: '1455', localidad: 'VIEDMA', prov: 'AR-R' },
       { id: 202, calle: 'Moreno', numero: '1036', localidad: 'VIEDMA', prov: 'AR-R' },
+      { id: 204, calle: 'Av. Belgrano 1644', numero: '1644', localidad: 'SAN ANTONIO OESTE', prov: 'AR-R' },
       // Misma calle en otra ciudad de Río Negro: NO debe matchear.
       { id: 203, calle: 'Moreno', numero: '50', localidad: 'GENERAL ROCA', prov: 'AR-R' },
     ],
@@ -59,14 +60,29 @@ const COMERCIOS = [
   },
   {
     id: 13,
-    bandera: 'La Anónima',
+    bandera: 'La Anonima',
     sucursales: [
-      { id: 301, calle: 'Alvaro Barros', numero: '1408', localidad: 'Viedma', prov: 'AR-R' },
-      { id: 302, calle: 'Rivadavia', numero: '450', localidad: 'Viedma', prov: 'AR-R' },
+      { id: 301, calle: 'ALVARO BARROS', numero: '1408', localidad: 'Viedma', prov: 'AR-R' },
+      { id: 302, calle: 'RIVADAVIA', numero: '450', localidad: 'Viedma', prov: 'AR-R' },
+      { id: 304, calle: 'SAN LORENZO', numero: '59', localidad: 'CARMEN DE PATAGONES', prov: 'AR-B' },
+      { id: 305, calle: 'BELGRANO', numero: '651', localidad: 'SAN ANTONIO OESTE', prov: 'AR-R' },
+      { id: 306, calle: 'PUNTA VILLARINO', numero: '845', localidad: 'LAS GRUTAS', prov: 'AR-R' },
+      // NO deben matchear: otra ciudad de Río Negro y un "San Antonio" de Buenos Aires.
       { id: 303, calle: 'Rivadavia', numero: '1200', localidad: 'SAN CARLOS DE BARILOCHE', prov: 'AR-R' },
+      { id: 307, calle: 'Belgrano', numero: '651', localidad: 'SAN ANTONIO DE ARECO', prov: 'AR-B' },
     ],
     idx: 2,
   },
+  {
+    id: 15,
+    bandera: 'Sup. Unicoop',
+    sucursales: [
+      { id: 1, calle: 'Espana', numero: '143', localidad: 'CARMEN DE PATAGONES', prov: 'AR-B' },
+      { id: 2, calle: 'Peron', numero: '326', localidad: 'CARMEN DE PATAGONES', prov: 'AR-B' },
+    ],
+    idx: 4,
+  },
+  { id: 16, bandera: 'SIMPLICITY', sucursales: [{ id: 387, calle: 'belgrano', numero: '321', localidad: 'Viedma', prov: 'AR-R' }], idx: 5 },
   { id: 14, bandera: 'Carrefour', sucursales: [{ id: 401, calle: 'Corrientes', numero: '1000', localidad: 'CABA', prov: 'AR-C' }], idx: 3 },
 ];
 

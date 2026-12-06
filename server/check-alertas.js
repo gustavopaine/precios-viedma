@@ -18,9 +18,9 @@ const { mejorPrecio } = require('./precio');
 const { detectarBajas, agruparBajasPorDispositivo, enviarAlertaBajas, enviarAlertaTelegram, formatearCuerpo } = require('./alertas');
 const { enviarMensajeTelegram } = require('./telegram');
 
-function mejoresPreciosVigentes(ids) {
+function mejoresPreciosVigentes(ids, ciudades = null) {
   const mejores = {};
-  for (const r of filasVigentesDe(ids)) {
+  for (const r of filasVigentesDe(ids, ciudades)) {
     const precio = mejorPrecio(r);
     if (precio === undefined) continue;
     const actual = mejores[r.producto_id];
@@ -51,9 +51,18 @@ async function main() {
   }
 
   const ids = [...new Set(seguidos.map((s) => s.producto_id))];
-  const mejores = mejoresPreciosVigentes(ids);
+  // Cada dispositivo compara solo contra su zona (alguien de Las Grutas no
+  // quiere enterarse de que algo bajó en Viedma). Se calcula una vez por
+  // zona distinta, no por dispositivo.
+  const zonaDe = new Map(db.prepare('SELECT token, ciudades FROM dispositivos').all().map((d) => [d.token, d.ciudades || '']));
+  const mejoresPorZona = new Map();
+  const mejoresPara = (token) => {
+    const clave = zonaDe.get(token) || '';
+    if (!mejoresPorZona.has(clave)) mejoresPorZona.set(clave, mejoresPreciosVigentes(ids, clave ? clave.split(',') : null));
+    return mejoresPorZona.get(clave);
+  };
   const conPrecioActual = seguidos.map((s) => {
-    const m = mejores[s.producto_id];
+    const m = mejoresPara(s.dispositivo_token)[s.producto_id];
     return { ...s, precio_actual: m ? m.precio : null, cadena: m ? m.cadena : null, direccion: m ? m.direccion : null };
   });
 

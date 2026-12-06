@@ -116,6 +116,7 @@ agregarColumnaSiFalta('seguidos', 'ultimo_precio', 'REAL');
 agregarColumnaSiFalta('seguidos', 'precio_objetivo', 'REAL');
 agregarColumnaSiFalta('dispositivos', 'telegram_chat_id', 'TEXT');
 agregarColumnaSiFalta('dispositivos', 'actualizado_en', 'TEXT');
+agregarColumnaSiFalta('dispositivos', 'ciudades', 'TEXT'); // zona del dispositivo (ids separados por coma); null = todas
 
 db.exec('CREATE INDEX IF NOT EXISTS idx_precios_rubro ON precios(rubro)');
 db.exec('CREATE INDEX IF NOT EXISTS idx_seguidos_token ON seguidos(dispositivo_token)');

@@ -93,6 +93,11 @@ function asegurarDispositivo(token) {
   db.prepare('INSERT OR IGNORE INTO dispositivos (token, creado_en) VALUES (?, ?)').run(token, new Date().toISOString());
 }
 
+// ?ciudades=viedma,patagones | ?ciudades=comarca | (nada = todas)
+function ciudadesDe(req) {
+  return config.resolverCiudades(req.query.ciudades ?? req.body?.ciudades);
+}
+
 function entero(v, def, min, max) {
   const n = parseInt(v, 10);
   if (!Number.isFinite(n)) return def;
@@ -132,7 +137,7 @@ app.get('/api/buscar', cachePublico(60), (req, res) => {
   const offset = entero(req.query.offset, 0, 0, 5000);
   const rubro = req.query.rubro ? String(req.query.rubro).slice(0, 40) : null;
   if (offset === 0) registrarEvento(db, 'busqueda', q);
-  res.json(consultas.buscarProductos({ q, orden, limit, offset, rubro }));
+  res.json(consultas.buscarProductos({ q, orden, limit, offset, rubro, ciudades: ciudadesDe(req) }));
 });
 
 // GET /api/producto/:id -> detalle vigente (o último dato conocido)
@@ -140,7 +145,7 @@ app.get('/api/producto/:id', cachePublico(60), (req, res) => {
   const id = String(req.params.id).trim();
   if (!RE_PRODUCTO_ID.test(id)) return res.status(400).json({ error: 'Código de producto inválido' });
   registrarEvento(db, 'producto_vista');
-  const p = consultas.productoVigente(id);
+  const p = consultas.productoVigente(id, ciudadesDe(req));
   if (p) return res.json({ ...p, vigente: true });
   const ultimo = consultas.ultimoDatoConocido(id);
   if (ultimo) return res.json({ ...ultimo, precios: [], vigente: false });
@@ -154,14 +159,14 @@ app.get('/api/historico', cachePublico(300), (req, res) => {
   const direccion = req.query.direccion ? String(req.query.direccion).trim().slice(0, 120) : null;
   if (!RE_PRODUCTO_ID.test(productoId)) return res.status(400).json({ error: 'Falta o es inválido producto_id' });
   const dias = entero(req.query.dias, 180, 0, 3650);
-  res.json(consultas.historicoProducto(productoId, { dias, direccion }));
+  res.json(consultas.historicoProducto(productoId, { dias, direccion, ciudades: ciudadesDe(req) }));
 });
 
 // GET /api/ofertas?limit=50&cadena=La Anónima
 app.get('/api/ofertas', cachePublico(120), (req, res) => {
   const limit = entero(req.query.limit, 50, 1, 300);
   const cadena = req.query.cadena ? String(req.query.cadena).slice(0, 60) : null;
-  res.json(consultas.ofertas({ limit, cadena }));
+  res.json(consultas.ofertas({ limit, cadena, ciudades: ciudadesDe(req) }));
 });
 
 // ---- Changuito ----
@@ -177,7 +182,7 @@ app.post('/api/changuito', sinCache, (req, res) => {
   const cantidades = Object.fromEntries(items.map((i) => [i.id, i.cantidad]));
   registrarEvento(db, 'changuito');
 
-  const filas = consultas.filasVigentesDe(ids);
+  const filas = consultas.filasVigentesDe(ids, ciudadesDe(req));
   const resultado = calcularChanguito(filas, ids, cantidades);
   // Nombres para mostrar (el cliente puede no tenerlos si el changuito vino de un link compartido)
   const nombres = {};
@@ -190,8 +195,8 @@ app.get('/api/seguidos', sinCache, requiereToken, (req, res) => {
   const rows = db
     .prepare('SELECT producto_id, producto_nombre, agregado_en, ultimo_precio, precio_objetivo FROM seguidos WHERE dispositivo_token = ? ORDER BY agregado_en DESC')
     .all(req.token);
-  // Precio vigente de hoy de cada seguido (mejor entre sucursales).
-  const filas = consultas.filasVigentesDe(rows.map((r) => r.producto_id));
+  // Precio vigente de hoy de cada seguido (mejor entre sucursales de su zona).
+  const filas = consultas.filasVigentesDe(rows.map((r) => r.producto_id), ciudadesDe(req));
   const mejores = {};
   for (const f of filas) {
     const p = mejorPrecio(f);
@@ -212,7 +217,7 @@ app.post('/api/seguidos', sinCache, requiereToken, (req, res) => {
   asegurarDispositivo(req.token);
   // Se guarda el precio de hoy como "último visto" para que la primera
   // alerta compare contra hoy (antes el primer día no comparaba nada).
-  const filas = consultas.filasVigentesDe([String(producto_id)]);
+  const filas = consultas.filasVigentesDe([String(producto_id)], ciudadesDe(req));
   const hoy = filas.map(mejorPrecio).filter((x) => x !== undefined);
   const precioHoy = hoy.length ? Math.min(...hoy) : null;
   const objetivo = numeroValido(Number(precio_objetivo)) ? Number(precio_objetivo) : null;
@@ -242,8 +247,20 @@ app.delete('/api/seguidos/:id', sinCache, requiereToken, (req, res) => {
 });
 
 app.get('/api/dispositivo', sinCache, requiereToken, (req, res) => {
-  const row = db.prepare('SELECT email, telegram_chat_id FROM dispositivos WHERE token = ?').get(req.token);
-  res.json({ email: row ? row.email : null, telegramVinculado: !!row?.telegram_chat_id });
+  const row = db.prepare('SELECT email, telegram_chat_id, ciudades FROM dispositivos WHERE token = ?').get(req.token);
+  res.json({ email: row ? row.email : null, telegramVinculado: !!row?.telegram_chat_id, ciudades: row?.ciudades ? row.ciudades.split(',') : null });
+});
+
+// PUT /api/dispositivo/ciudades {ciudades: ['viedma','patagones']} -> zona
+// del dispositivo, para que las alertas comparen solo precios de su zona.
+app.put('/api/dispositivo/ciudades', sinCache, requiereToken, (req, res) => {
+  const ciudades = config.resolverCiudades(req.body?.ciudades);
+  const ahora = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO dispositivos (token, ciudades, creado_en, actualizado_en) VALUES (?, ?, ?, ?)
+     ON CONFLICT(token) DO UPDATE SET ciudades = excluded.ciudades, actualizado_en = excluded.actualizado_en`
+  ).run(req.token, ciudades ? ciudades.join(',') : null, ahora, ahora);
+  res.json({ ok: true, ciudades });
 });
 
 app.post('/api/dispositivo', sinCache, requiereToken, (req, res) => {
@@ -282,6 +299,9 @@ app.get('/api/config-publica', cachePublico(300), (req, res) => {
     telegramBotUsername: process.env.TELEGRAM_BOT_USERNAME || null,
     mailHabilitado: !!(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS),
     cadenas: [...new Set(config.sucursales.map((s) => s.cadena))],
+    ciudades: config.ciudades.map(({ id, nombre, zona }) => ({ id, nombre, zona })),
+    zonas: config.zonas,
+    sucursales: config.sucursales.map(({ cadena, direccion, ciudad }) => ({ cadena, direccion, ciudad })),
   });
 });
 
@@ -319,19 +339,25 @@ app.post('/api/telegram-webhook', (req, res) => {
 });
 
 // ---- Canasta básica ----
+function filasCanasta(ciudades) {
+  const ids = CANASTA.map((p) => p.producto_id);
+  return db
+    .prepare(`SELECT fecha, cadena, direccion, producto_id, producto_nombre, precio_lista, precio_promo1, precio_promo2 FROM precios WHERE producto_id IN (${ids.map(() => '?').join(',')})`)
+    .all(...ids)
+    .filter((r) => !ciudades || ciudades.includes(config.ciudadDeSucursal(r.cadena, r.direccion)));
+}
+
 app.get('/api/canasta', cachePublico(300), (req, res) => {
   registrarEvento(db, 'canasta_vista');
+  const ciudades = ciudadesDe(req);
   const ids = CANASTA.map((p) => p.producto_id);
-  const placeholders = ids.map(() => '?').join(',');
-  const rows = db
-    .prepare(`SELECT fecha, cadena, producto_id, producto_nombre, precio_lista, precio_promo1, precio_promo2 FROM precios WHERE producto_id IN (${placeholders})`)
-    .all(...ids);
+  const rows = filasCanasta(ciudades);
 
   const serie = calcularCostoCanasta(rows, ids);
   const comparable = calcularCanastaComparable(rows, ids);
 
   // Detalle del día más reciente: precio de cada producto en cada cadena.
-  const vigentes = consultas.filasVigentesDe(ids);
+  const vigentes = consultas.filasVigentesDe(ids, ciudades);
   const detalle = CANASTA.map((p) => {
     const precios = {};
     let nombre = null;
@@ -353,18 +379,17 @@ app.get('/api/canasta', cachePublico(300), (req, res) => {
     detalle,
     fuente: 'SEPA (Sistema Electrónico de Publicidad de Precios Argentinos) - Gobierno Nacional',
     actualizado: estado,
+    ciudades: ciudades || config.ciudades.map((c) => c.id),
   });
 });
 
 // GET /api/canasta.csv -> descarga para prensa / municipio
 app.get('/api/canasta.csv', cachePublico(300), (req, res) => {
   const ids = CANASTA.map((p) => p.producto_id);
-  const rows = db
-    .prepare(`SELECT fecha, cadena, producto_id, precio_lista, precio_promo1, precio_promo2 FROM precios WHERE producto_id IN (${ids.map(() => '?').join(',')})`)
-    .all(...ids);
-  const serie = calcularCostoCanasta(rows, ids);
+  const ciudades = ciudadesDe(req);
+  const serie = calcularCostoCanasta(filasCanasta(ciudades), ids);
   const lineas = ['fecha,cadena,total,productos_disponibles,productos_canasta', ...serie.map((s) => `${s.fecha},"${s.cadena}",${s.total.toFixed(2)},${s.disponibles},${s.de}`)];
-  res.type('text/csv; charset=utf-8').attachment('canasta-viedma.csv').send('﻿' + lineas.join('\n'));
+  res.type('text/csv; charset=utf-8').attachment(`canasta-${ciudades ? ciudades.join('-') : 'zona'}.csv`).send('﻿' + lineas.join('\n'));
 });
 
 // ---- Métricas (protegidas con METRICAS_TOKEN si está definido) ----

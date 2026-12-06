@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Índice de precios de Viedma · Canasta básica</title>
-<meta name="description" content="Evolución diaria del costo de una canasta de 10 productos básicos en los supermercados de Viedma, con datos oficiales de SEPA." />
+<title>Índice de la canasta básica · Precios Viedma</title>
+<meta name="description" content="Evolución diaria del costo de una canasta de 10 productos básicos en los supermercados de Viedma, Patagones, San Antonio Oeste y Las Grutas, con datos oficiales de SEPA." />
 <link rel="stylesheet" href="/css/app.css" />
 <link rel="manifest" href="/manifest.json" />
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
@@ -17,8 +17,12 @@
     <a class="btn btn-secundario btn-chico" href="/" style="margin-left:auto">Ir al comparador</a>
   </header>
   <main id="contenido">
-    <h1>Índice de la canasta básica de Viedma</h1>
-    <p class="bajada">Cuánto cuestan 10 productos básicos en cada cadena, día por día. Pensado para vecinos, prensa y municipio: se puede citar y descargar.</p>
+    <h1>Índice de la canasta básica</h1>
+    <p class="bajada">Cuánto cuestan 10 productos básicos en cada cadena, día por día. Pensado para vecinos, prensa y municipios: se puede citar y descargar.</p>
+    <div class="preferencias">
+      <label for="zona-canasta">Zona</label>
+      <select id="zona-canasta"></select>
+    </div>
     <p id="fuente" class="fuente"></p>
 
     <section aria-labelledby="t-hoy">
@@ -42,12 +46,12 @@
       <h2 id="t-hist" class="titulo-chico">Total por fecha</h2>
       <p class="ayuda">Entre paréntesis, cuántos de los 10 productos informó la cadena ese día.</p>
       <div class="tabla-scroll"><table class="tabla" id="tabla-canasta"><thead></thead><tbody></tbody></table></div>
-      <p style="margin-top:1rem"><a class="btn btn-secundario" href="/api/canasta.csv" download>Descargar datos (CSV)</a></p>
+      <p style="margin-top:1rem"><a id="descarga-csv" class="btn btn-secundario" href="/api/canasta.csv" download>Descargar datos (CSV)</a></p>
     </section>
 
     <section class="prosa" aria-labelledby="t-metodo">
       <h2 id="t-metodo" class="titulo-chico">Metodología</h2>
-      <p>Se toma el precio más bajo del día (lista o promoción) de cada producto en cada cadena; si una cadena tiene dos sucursales en Viedma, se usa la más barata. SEPA informa productos por código de barras exacto, así que no todas las cadenas reportan los mismos 10 artículos todos los días.</p>
+      <p>Se toma el precio más bajo del día (lista o promoción) de cada producto en cada cadena; si una cadena tiene varias sucursales, se usa la más barata de la zona elegida. SEPA informa productos por código de barras exacto, así que no todas las cadenas reportan los mismos 10 artículos todos los días.</p>
       <p>Por eso la comparación de arriba usa solo los productos que informaron <em>todas</em> las cadenas ese día: es la forma justa de decir cuál es más barata. El total por fecha incluye todo lo que cada cadena informó.</p>
     </section>
   </main>

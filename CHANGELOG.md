@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.1.0
+
+### Cuatro ciudades
+
+- Se suman **Carmen de Patagones, San Antonio Oeste y Las Grutas**: 13
+  sucursales en total (antes 5), con dos cadenas nuevas, **Unicoop**
+  (Patagones) y **Simplicity** (Viedma). La lista sale del dump real de SEPA.
+- **Selector de zona**: al entrar, cada uno elige "Viedma y Patagones",
+  "San Antonio Oeste y Las Grutas", una sola ciudad o todas. La búsqueda,
+  las ofertas, el changuito, los avisos y la canasta se filtran por zona.
+- Las **alertas** comparan solo precios de la zona de cada persona.
+- El matching del sync ahora exige la ciudad y la calle. "San Antonio Oeste"
+  no se confunde con "San Antonio de Padua" ni con "San Antonio de Areco".
+- Nuevo `scripts/descubrir-sucursales.js`: lista todas las sucursales que
+  informan al SEPA en las localidades que le pidas.
+- API: parámetro `?ciudades=` (zona, ids de ciudad o `todas`) y
+  `PUT /api/dispositivo/ciudades`.
+
 ## 2.0.0
 
 ### Errores corregidos

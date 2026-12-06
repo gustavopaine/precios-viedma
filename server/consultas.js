@@ -1,6 +1,7 @@
 // Consultas a la DB usadas por la API. Separadas de las rutas (app.js) para
 // que la lógica de "qué precios están vigentes hoy" viva en un solo lugar.
 const db = require('./db');
+const { ciudadDeSucursal } = require('./config');
 const { mejorPrecio, promoAplicada, terminosDeBusqueda, escaparLike, presentacionLegible, unidadDeReferencia, numeroValido } = require('./precio');
 
 // Antes, todas las consultas usaban `fecha = (SELECT MAX(fecha) FROM precios)`:
@@ -51,9 +52,16 @@ function invalidarCache() {
   cache = { clave: null, valor: null, hasta: 0 };
 }
 
-// Fragmento SQL + parámetros para filtrar `precios` a lo vigente.
-function filtroVigente(alias = '') {
+// Fragmento SQL + parámetros para filtrar `precios` a lo vigente, y
+// opcionalmente a un conjunto de ciudades (ids de config.ciudades).
+function vigentesEn(ciudades) {
   const vig = fechasVigentes();
+  if (!ciudades || !ciudades.length) return vig;
+  return vig.filter((v) => ciudades.includes(ciudadDeSucursal(v.cadena, v.direccion)));
+}
+
+function filtroVigente(alias = '', ciudades = null) {
+  const vig = vigentesEn(ciudades);
   const p = alias ? `${alias}.` : '';
   if (!vig.length) return { sql: '0', params: [] };
   return {
@@ -68,6 +76,7 @@ function precioDeFila(r) {
   return {
     cadena: r.cadena,
     direccion: r.direccion,
+    ciudad: ciudadDeSucursal(r.cadena, r.direccion),
     fecha: r.fecha,
     producto_id: r.producto_id,
     precio_lista: numeroValido(r.precio_lista) ? r.precio_lista : null,
@@ -123,12 +132,12 @@ const ORDENES = {
   nombre: (a, b) => a.producto.localeCompare(b.producto, 'es'),
 };
 
-function buscarProductos({ q, orden = 'relevancia', limit = 40, offset = 0, rubro = null }) {
+function buscarProductos({ q, orden = 'relevancia', limit = 40, offset = 0, rubro = null, ciudades = null }) {
   const terminos = terminosDeBusqueda(q);
   const soloDigitos = /^\d{6,14}$/.test(String(q).trim());
   if (!terminos.length && !soloDigitos) return { total: 0, resultados: [], terminos: [] };
 
-  const vig = filtroVigente();
+  const vig = filtroVigente('', ciudades);
   const condiciones = [vig.sql];
   const params = [...vig.params];
 
@@ -173,8 +182,8 @@ function buscarProductos({ q, orden = 'relevancia', limit = 40, offset = 0, rubr
   return { total, resultados: productos, terminos };
 }
 
-function productoVigente(id) {
-  const vig = filtroVigente();
+function productoVigente(id, ciudades = null) {
+  const vig = filtroVigente('', ciudades);
   const rows = db.prepare(`SELECT * FROM precios WHERE producto_id = ? AND ${vig.sql}`).all(id, ...vig.params);
   return agruparProductos(rows)[0] || null;
 }
@@ -194,14 +203,14 @@ function ultimoDatoConocido(id) {
   };
 }
 
-function filasVigentesDe(ids) {
+function filasVigentesDe(ids, ciudades = null) {
   if (!ids.length) return [];
-  const vig = filtroVigente();
+  const vig = filtroVigente('', ciudades);
   const placeholders = ids.map(() => '?').join(',');
   return db.prepare(`SELECT * FROM precios WHERE producto_id IN (${placeholders}) AND ${vig.sql}`).all(...ids, ...vig.params);
 }
 
-function historicoProducto(id, { dias = 180, direccion = null } = {}) {
+function historicoProducto(id, { dias = 180, direccion = null, ciudades = null } = {}) {
   const params = [id];
   let extra = '';
   if (direccion) {
@@ -219,11 +228,12 @@ function historicoProducto(id, { dias = 180, direccion = null } = {}) {
        WHERE producto_id = ?${extra} ORDER BY fecha ASC`
     )
     .all(...params)
-    .map((r) => ({ fecha: r.fecha, cadena: r.cadena, direccion: r.direccion, precio_lista: r.precio_lista, mejor_precio: mejorPrecio(r) ?? null }));
+    .map((r) => ({ fecha: r.fecha, cadena: r.cadena, direccion: r.direccion, ciudad: ciudadDeSucursal(r.cadena, r.direccion), precio_lista: r.precio_lista, mejor_precio: mejorPrecio(r) ?? null }))
+    .filter((r) => !ciudades || ciudades.includes(r.ciudad));
 }
 
-function ofertas({ limit = 50, cadena = null, maxDescuento = 85 }) {
-  const vig = filtroVigente();
+function ofertas({ limit = 50, cadena = null, maxDescuento = 85, ciudades = null }) {
+  const vig = filtroVigente('', ciudades);
   const params = [...vig.params];
   let extra = '';
   if (cadena) {
@@ -247,6 +257,7 @@ function ofertas({ limit = 50, cadena = null, maxDescuento = 85 }) {
         rubro: r.rubro || 'Almacén',
         cadena: r.cadena,
         direccion: r.direccion,
+        ciudad: ciudadDeSucursal(r.cadena, r.direccion),
         fecha: r.fecha,
         precio_lista: r.precio_lista,
         precio_promo: promo.precio,
@@ -277,6 +288,7 @@ function estadoSucursales(configSucursales) {
     return {
       cadena: s.cadena,
       direccion: s.direccion,
+      ciudad: s.ciudad || 'viedma',
       tipo: s.tipo,
       ultima_fecha: u ? u.fecha : null,
       productos: u ? u.filas : 0,
@@ -288,6 +300,7 @@ function estadoSucursales(configSucursales) {
 module.exports = {
   MAX_ANTIGUEDAD_DIAS,
   fechasVigentes,
+  vigentesEn,
   invalidarCache,
   filtroVigente,
   agruparProductos,
