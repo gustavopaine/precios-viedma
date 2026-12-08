@@ -21,6 +21,10 @@ Nacional todos los días.
 - **Ficha de producto** con un gráfico de la evolución del precio por cadena y un link para compartir.
 - **Pedido de canasta básica** automático: lo más barato por kilo o litro de
   hoy en tu zona, contando ofertas, con la mejor combinación de 2 súper.
+- **Tiendas online con el precio puesto en tu ciudad** (v3): Frávega,
+  Carrefour, Easy, Naldo y Vea con envío o retiro calculado al código postal
+  de cada ciudad, cuotas sin interés, comparación con el precio local y
+  detector de descuentos inflados.
 - **Comercios de la zona**: directorio de comercios de las 4 ciudades
   (OpenStreetMap + vecinos) y precios leídos todos los días de las tiendas
   online de los comercios (Tiendanube, Shopify, WooCommerce), más los
@@ -67,7 +71,7 @@ npm run start:demo  # levanta la app usando demo.db
 
 | Comando | Qué hace |
 |---|---|
-| `npm test` | 140 tests (lógica, sync contra un zip con la estructura real de SEPA, API completa) |
+| `npm test` | 146 tests (lógica, sync contra un zip con la estructura real de SEPA, API completa) |
 | `npm run sync -- --archivo sepa.zip` | Procesa un zip de SEPA ya descargado |
 | `npm run check-alertas` | Manda los avisos de baja (sin SMTP/Telegram: modo prueba, solo loguea) |
 | `npm run backfill-rubro` | Recalcula el rubro de todas las filas |

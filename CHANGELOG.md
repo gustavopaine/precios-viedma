@@ -1,5 +1,31 @@
 # Changelog
 
+## 3.0.0
+
+### Tiendas online nacionales, con el precio puesto en tu ciudad
+
+- Cada búsqueda consulta también **tiendas online nacionales** (Frávega,
+  Carrefour, Easy, Naldo y Vea) y las muestra debajo de los precios de la
+  zona, en la sección «En tiendas online, puesto en Viedma».
+- **Precio puesto en tu ciudad**: se calcula el envío al código postal de
+  Viedma (8500), Patagones (8504), San Antonio Oeste (8520) o Las Grutas
+  (8521), y también el **retiro en sucursal** cuando la tienda tiene local
+  cerca. Si una tienda no envía a la ciudad, se avisa y va al final.
+- **Mismo producto, todas las tiendas juntas**: se agrupa por código de
+  barras (o nombre) y se ordena por lo que cuesta realmente puesto en casa.
+- **Local contra online**: si el producto también está en un súper de la
+  zona, se muestra cuál conviene y por cuánto.
+- **Cuotas sin interés** reales (se descartan las que tienen recargo).
+- **Detector de descuentos inflados**: se guarda un historial diario de cada
+  precio online; si el «antes $X» nunca existió en las últimas semanas, se
+  avisa. También marca el precio más bajo de los últimos 60 días.
+- **Filtros**: tienda, cuotas sin interés, con descuento, rango de precio,
+  palabras a excluir (también escribiendo «-funda» en la búsqueda) y orden
+  por precio puesto, relevancia o descuento.
+- Respeta robots.txt de cada tienda; Megatone, Cetrogar y Mercado Libre no
+  permiten lectura automática y no se consultan. Caché de 6 h (búsquedas) y
+  24 h (envíos). Variables: ONLINE_TIENDAS para elegir tiendas.
+
 ## 2.7.0
 
 ### Folletos y revistas de ofertas completos

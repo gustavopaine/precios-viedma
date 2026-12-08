@@ -1,4 +1,5 @@
 import { iniciarVecinos } from './vecinos.js';
+import { iniciarOnline } from './online.js';
 import { esc, pesos, precioEtiqueta, pct, fechaCorta, fechaLarga, diasEntre, capitalizar, oracion, api, guardar, leer, graficoLineas } from './util.js';
 
 // ───────────────────────── Estado ─────────────────────────
@@ -255,6 +256,7 @@ async function buscar(reiniciar) {
   $('#portada').hidden = hayBusqueda;
   $('#controles').hidden = !hayBusqueda;
   $('#sugerencias').hidden = hayBusqueda;
+  if (reiniciar) online?.buscar(hayBusqueda ? q : '');
   if (!hayBusqueda) {
     b.ctrl?.abort();
     $('#resultados').innerHTML = '';
@@ -286,6 +288,20 @@ async function buscar(reiniciar) {
   } finally {
     $('#resultados').removeAttribute('aria-busy');
   }
+}
+
+// Tiendas online (v3): se cargan aparte para no demorar los resultados de la zona.
+let online = null;
+function prepararOnline() {
+  online = iniciarOnline({
+    ciudadPorDefecto: () => ciudadesDeZona()[0] || 'viedma',
+    // Precio más barato en la zona del mismo código de barras (el id de SEPA es el EAN).
+    preciosLocales: (ean) => {
+      const p = estado.busqueda.productos.find((x) => String(x.producto_id) === String(ean));
+      const pr = p?.precios?.[0];
+      return pr?.mejor_precio ? { precio: pr.mejor_precio, comercio: `${pr.cadena}${pr.ciudad ? ` de ${nombreCiudad(pr.ciudad) || pr.ciudad}` : ''}` } : null;
+    },
+  });
 }
 
 function esqueleto(n) {
@@ -1150,6 +1166,7 @@ async function iniciar() {
   // La config (ciudades, zonas, cadenas) llega primero: la búsqueda inicial
   // de un link compartido la necesita para mostrar la ciudad de cada sucursal.
   await cargarConfig();
+  prepararOnline();
   alCambiarHash();
   await Promise.all([cargarEstado(), cargarSeguidos()]);
   cargarOfertas();

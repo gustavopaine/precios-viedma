@@ -28,7 +28,8 @@ app.use(
       directives: {
         'script-src': ["'self'"],
         'style-src': ["'self'", "'unsafe-inline'"],
-        'img-src': ["'self'", 'data:', 'blob:'],
+        // https: fotos de productos de las tiendas online (sus CDN).
+        'img-src': ["'self'", 'data:', 'blob:', 'https:'],
         'connect-src': ["'self'"],
         'upgrade-insecure-requests': process.env.NODE_ENV === 'production' ? [] : null,
       },
@@ -422,6 +423,7 @@ require('./reportes').registrarRutas(app, { requiereToken, ciudadesDe, sinCache,
 // ---- Mi negocio: comparar la lista de precios de un comercio con el mercado ----
 require('./negocio-rutas').registrarRutasNegocio(app, { requiereToken, ciudadesDe, sinCache, asegurarDispositivo });
 require('./folletos').registrarRutasFolletos(app, { requiereToken, sinCache });
+require('./online').registrarRutasOnline(app, { sinCache });
 
 // ---- Métricas (protegidas con METRICAS_TOKEN si está definido) ----
 app.get('/api/metricas', sinCache, (req, res) => {

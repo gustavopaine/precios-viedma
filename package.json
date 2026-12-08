@@ -1,6 +1,6 @@
 {
   "name": "precios-viedma",
-  "version": "2.7.0",
+  "version": "3.0.0",
   "description": "Comparador de precios de supermercados en Viedma (SEPA / Precios Claros)",
   "license": "MIT",
   "main": "server/index.js",
@@ -10,7 +10,7 @@
     "sync": "node server/sync.js",
     "backfill-rubro": "node server/backfill-rubro.js",
     "check-alertas": "node server/check-alertas.js",
-    "test": "node --test --test-concurrency=1 server/alertas.test.js server/canasta.test.js server/changuito.test.js server/metricas.test.js server/pedido.test.js server/precio.test.js server/rubro.test.js server/sync.test.js test/api.test.js test/comercios.test.js test/folletos.test.js test/negocio.test.js test/reportes.test.js ",
+    "test": "node --test --test-concurrency=1 server/alertas.test.js server/canasta.test.js server/changuito.test.js server/metricas.test.js server/pedido.test.js server/precio.test.js server/rubro.test.js server/sync.test.js test/api.test.js test/comercios.test.js test/folletos.test.js test/negocio.test.js test/online.test.js test/reportes.test.js ",
     "demo": "node scripts/demo.js",
     "start:demo": "node -e \"process.env.DB_PATH=require('path').resolve('demo.db');require('./server/index.js')\"",
     "directorio": "node server/directorio.js",
